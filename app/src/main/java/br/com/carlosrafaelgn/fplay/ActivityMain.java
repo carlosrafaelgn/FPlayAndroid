@@ -334,7 +334,7 @@ public final class ActivityMain extends ClientActivity implements Timer.TimerHan
 		final LinearLayout l = (LinearLayout)UI.createDialogView(getHostActivity(), null);
 		final String str = stringBuilder.toString();
 		final BgEditText editText = UI.createDialogEditText(getHostActivity(), 0,
-			song.isHttp ?
+			(song.isHttp && Player.localSong == song && (Player.localPlaying || Player.isPreparing())) ?
 				"HTTP buffer\n" + Player.getHttpFilledBufferSize() + " bytes\n\n" + str :
 				str,
 			null, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -348,7 +348,7 @@ public final class ActivityMain extends ClientActivity implements Timer.TimerHan
 			dialog.setHideSoftInput(true);
 		dialog.show();
 
-		if (song.isHttp) {
+		if (song.isHttp && Player.localSong == song && (Player.localPlaying || Player.isPreparing())) {
 			if (tmrMoreInfo != null) {
 				tmrMoreInfo.release();
 				tmrMoreInfo = null;
