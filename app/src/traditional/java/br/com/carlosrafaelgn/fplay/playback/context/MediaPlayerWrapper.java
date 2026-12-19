@@ -383,7 +383,8 @@ final class MediaPlayerWrapper extends MediaPlayerBase implements MediaPlayer.On
 								((exception instanceof OutOfMemoryError) ? MediaPlayerBase.ERROR_OUT_OF_MEMORY :
 									((exception instanceof FileNotFoundException) ? MediaPlayerBase.ERROR_NOT_FOUND :
 										((exception instanceof MediaPlayerBase.UnsupportedFormatException) ? MediaPlayerBase.ERROR_UNSUPPORTED_FORMAT :
-											((exception instanceof IOException) ? MediaPlayerBase.ERROR_IO : MediaPlayerBase.ERROR_UNKNOWN))))))));
+											((exception instanceof SecurityException) ? MediaPlayerBase.ERROR_SECURITY :
+												((exception instanceof IOException) ? MediaPlayerBase.ERROR_IO : MediaPlayerBase.ERROR_UNKNOWN)))))))));
 			break;
 		case MSG_HTTP_STREAM_RECEIVER_PREPARED:
 			if (infoListener != null) {

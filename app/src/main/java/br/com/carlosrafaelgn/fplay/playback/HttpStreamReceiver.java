@@ -946,8 +946,12 @@ public final class HttpStreamReceiver implements Runnable {
 								shouldRedirectOnCompletion = true;
 								break;
 							case '4':
-								if (line.charAt(lineLen + 3) >= '1' && line.charAt(lineLen + 3) <= '3')
-									throw new MediaPlayerBase.PermissionDeniedException();
+								if (line.charAt(lineLen + 3) >= '1' && line.charAt(lineLen + 3) <= '3') {
+									//throwing MediaPlayerBase.PermissionDeniedException() here
+									//makes Player call requestReadStoragePermission()...
+									//throw new MediaPlayerBase.PermissionDeniedException();
+									throw new SecurityException();
+								}
 								else //assume all other 4xx codes as 404
 									throw new FileNotFoundException();
 							default: //we do not accept 1xx and 5xx replies

@@ -947,7 +947,8 @@ final class MediaCodecPlayer extends MediaPlayerBase implements Handler.Callback
 							((exception instanceof OutOfMemoryError) ? ERROR_OUT_OF_MEMORY :
 								((exception instanceof FileNotFoundException) ? ERROR_NOT_FOUND :
 									((exception instanceof UnsupportedFormatException) ? ERROR_UNSUPPORTED_FORMAT :
-										((exception instanceof IOException) ? ERROR_IO : ERROR_UNKNOWN))))))));
+										((exception instanceof SecurityException) ? ERROR_SECURITY :
+											((exception instanceof IOException) ? ERROR_IO : ERROR_UNKNOWN)))))))));
 	}
 
 	void onInfo(int what, int extra, Object extraObject) {
