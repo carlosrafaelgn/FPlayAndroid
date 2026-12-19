@@ -835,7 +835,12 @@ public final class HttpStreamReceiver implements Runnable {
 			}
 			clientSocket = localSocket;
 		}
-		final byte[] httpCommand = ("GET " + url.getFile() + " HTTP/1.1\r\nHost:" +
+		//urls like "https://host" or "https://host?x=1" have no path,
+		//but the request target must always start with a /
+		final String file = url.getFile();
+		final String requestTarget = ((file == null || file.length() == 0) ? "/" :
+			((file.charAt(0) != '/') ? ("/" + file) : file));
+		final byte[] httpCommand = ("GET " + requestTarget + " HTTP/1.1\r\nHost:" +
 			url.getHost() + ((url.getPort() < 0 || url.getPort() == url.getDefaultPort()) ? "" : (":" + url.getPort())) +
 			"\r\nConnection: keep-alive\r\nPragma: no-cache\r\nCache-Control: no-cache\r\nAccept-Encoding: identity;q=1, *;q=0\r\nUser-Agent: FPlay/" +
 			UI.VERSION_NAME.substring(1) +
@@ -896,7 +901,20 @@ public final class HttpStreamReceiver implements Runnable {
 								//we must not change the returned URL because a few servers
 								//sign the URL, causing a 401 or 403 error in the next call...
 								//url = normalizeIcyUrl(contentType);
-								url = new URL(contentType);
+								//the location may be relative, so it must be resolved against the url
+								//that produced the redirect (absolute locations, including "//host/path",
+								//are handled by the same call)
+								//java.net.URL follows RFC 2396 for query-only references, dropping the
+								//last path segment, whereas RFC 3986 says the whole path must be kept
+								final URL newUrl = (contentType.startsWith("?") ?
+									new URL(url.getProtocol(), url.getHost(), url.getPort(), url.getPath() + contentType) :
+									new URL(url, contentType));
+								//SocketWrapper only knows how to talk to http/https servers
+								final String protocol = newUrl.getProtocol();
+								if ((!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) ||
+									newUrl.getHost() == null || newUrl.getHost().length() == 0)
+									throw new FileNotFoundException();
+								url = newUrl;
 								return sendRequestAndParseResponse(redirectCount + 1);
 							}
 							//leave both buffers prepared before leaving
