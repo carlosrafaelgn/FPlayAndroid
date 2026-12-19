@@ -893,7 +893,10 @@ public final class HttpStreamReceiver implements Runnable {
 										clientSocket = null;
 									}
 								}
-								url = normalizeIcyUrl(contentType);
+								//we must not change the returned URL because a few servers
+								//sign the URL, causing a 401 or 403 error in the next call...
+								//url = normalizeIcyUrl(contentType);
+								url = new URL(contentType);
 								return sendRequestAndParseResponse(redirectCount + 1);
 							}
 							//leave both buffers prepared before leaving
