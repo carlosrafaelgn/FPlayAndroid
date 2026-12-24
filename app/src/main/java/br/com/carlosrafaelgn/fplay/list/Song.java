@@ -45,6 +45,7 @@ import java.text.Normalizer;
 import br.com.carlosrafaelgn.fplay.playback.MetadataExtractor;
 import br.com.carlosrafaelgn.fplay.playback.Player;
 import br.com.carlosrafaelgn.fplay.plugin.SongInfo;
+import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
 import br.com.carlosrafaelgn.fplay.util.Serializer;
 import br.com.carlosrafaelgn.fplay.util.TextNormalizer;
 
@@ -69,7 +70,10 @@ public final class Song extends BaseItem {
 	public int track, lengthMS, year, sampleRate, channels;
 	public String length;
 	public boolean alreadyPlayed, selected, validAlbumArt;
-	public Long albumId;
+	//null = unknown, TYPE_ALBUM_ID = the song has an actual album art, TYPE_PROCEDURAL = the song
+	//has no actual album art (key.key is the seed): must only be written on the MAIN thread, and
+	//must be set to null whenever title, artist or album change (see AlbumArtFetcher.getAlbumArtKey())
+	public BitmapLruCache.Key albumId;
 	private String normalizedMetadata;
 
 	public static boolean isPathHttp(String path) {

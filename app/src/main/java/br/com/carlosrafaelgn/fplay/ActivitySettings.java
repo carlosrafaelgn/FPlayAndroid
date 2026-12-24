@@ -82,6 +82,7 @@ import br.com.carlosrafaelgn.fplay.ui.UI;
 import br.com.carlosrafaelgn.fplay.ui.drawable.ColorDrawable;
 import br.com.carlosrafaelgn.fplay.ui.drawable.TextIconDrawable;
 import br.com.carlosrafaelgn.fplay.util.ColorUtils;
+import br.com.carlosrafaelgn.fplay.util.DelaunayArtGenerator;
 
 @SuppressWarnings("WeakerAccess")
 public final class ActivitySettings extends ClientActivity implements Player.PlayerTurnOffTimerObserver, View.OnClickListener, DialogInterface.OnClickListener, ColorPickerView.OnColorPickerViewListener, ObservableScrollView.OnScrollListener, Runnable, MainHandler.Callback {
@@ -96,7 +97,7 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 	private final int mode;
 	private boolean changed, checkingReturn, configsChanged, lblTitleOk, startTransmissionOnConnection, tryingToEnableExternalFx, openHttpTransmitterOnConnection;
 	private BgButton btnGoBack, btnBluetooth, btnAbout;
-	private EditText txtCustomMinutes;
+	private EditText txtCustomMinutes, txtProceduralAlbumArtSeed;
 	private ObservableScrollView list;
 	private TextView lblTitle;
 	private RelativeLayout panelControls;
@@ -119,7 +120,8 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 		optBtSpeed, optAnnounceCurrentSong, optFollowCurrentSong, optBytesBeforeDecoding, optMSBeforePlayback,
 		optBufferSize, optFillThreshold, optPlaybackEngine, optResampling, optPreviousResetsAfterTheBeginning,
 		optLargeTextIs22sp, optDisplaySongNumberAndCount, optAllowLockScreen, optPlaceControlsAtTheBottom,
-		optAlbumArtSongList, optAutoNightMode, lastMenuView;
+		optAlbumArtSongList, optProceduralAlbumArt, optProceduralMissingAlbumArt, optProceduralAlbumArtSeed,
+		optAutoNightMode, lastMenuView;
 	private String btErrorMessage, httpAccessCode;
 	private SettingView[] colorViews;
 	private int lastColorView, currentHeader, btMessageText, btConnectText, btStartText, optBtSizeLastSize;
@@ -536,6 +538,8 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 			} else {
 				final LinearLayout l = (LinearLayout)UI.createDialogView(ctx, null);
 
+				//a previous dialog could have been dismissed without onClick(DialogInterface) being called
+				txtProceduralAlbumArtSeed = null;
 				txtCustomMinutes = UI.createDialogEditText(ctx, 0, Integer.toString((lastMenuView == optAutoTurnOff) ? Player.turnOffTimerCustomMinutes : Player.idleTurnOffTimerCustomMinutes), getText(R.string.msg_turn_off), InputType.TYPE_CLASS_NUMBER);
 				l.addView(txtCustomMinutes, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
@@ -1290,6 +1294,9 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 			optRGB = new SettingView(ctx, UI.ICON_PALETTE, "RGB", null, true, UI.isRGB, false);
 			optBorders = new SettingView(ctx, UI.ICON_TRANSPARENT, getText(R.string.borders).toString(), null, true, UI.hasBorders, false);
 			optAlbumArtSongList = new SettingView(ctx, UI.ICON_ALBUMART, getText(R.string.album_art).toString(), null, true, UI.albumArtSongList, false);
+			optProceduralAlbumArt = new SettingView(ctx, UI.ICON_ALBUMART, getText(R.string.opt_procedural_album_art).toString(), null, true, UI.proceduralAlbumArt, false);
+			optProceduralMissingAlbumArt = new SettingView(ctx, UI.ICON_ALBUMART, getText(R.string.opt_procedural_missing_album_art).toString(), null, true, UI.proceduralMissingAlbumArt, false);
+			optProceduralAlbumArtSeed = new SettingView(ctx, UI.ICON_ALBUMART, getText(R.string.opt_procedural_album_art_seed).toString(), Long.toString(DelaunayArtGenerator.userSeed), false, false, false);
 			optPlayWithLongPress = new SettingView(ctx, UI.ICON_PLAY, getText(R.string.play_with_long_press).toString(), null, true, UI.playWithLongPress, false);
 			optExpandSeekBar = new SettingView(ctx, UI.ICON_SEEKBAR, getText(R.string.expand_seek_bar).toString(), null, true, UI.expandSeekBar, false);
 			optVolumeControlType = new SettingView(ctx, UI.ICON_VOLUME4, getText(R.string.opt_volume_control_type).toString(), getVolumeString(), false, false, false);
@@ -1394,6 +1401,9 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 			if (!UI.is3D)
 				addOption(optIsDividerVisible);
 			addOption(optAlbumArtSongList);
+			addOption(optProceduralAlbumArt);
+			addOption(optProceduralMissingAlbumArt);
+			addOption(optProceduralAlbumArtSeed);
 			addOption(optExtraInfoMode);
 			addOption(optDisplaySongNumberAndCount);
 			addOption(optAllowLockScreen);
@@ -1533,6 +1543,9 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 		optRGB = null;
 		optBorders = null;
 		optAlbumArtSongList = null;
+		optProceduralAlbumArt = null;
+		optProceduralMissingAlbumArt = null;
+		optProceduralAlbumArtSeed = null;
 		optPlayWithLongPress = null;
 		optExpandSeekBar = null;
 		optVolumeControlType = null;
@@ -1824,6 +1837,20 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 				Player.songs.syncAlbumArtFetcher();
 			else
 				Player.songs.destroyAlbumArtFetcher();
+			Player.updateNotificationAlbumArt(true);
+		} else if (view == optProceduralAlbumArt) {
+			UI.proceduralAlbumArt = optProceduralAlbumArt.isChecked();
+			if (Player.songs.albumArtFetcher != null)
+				Player.songs.albumArtFetcher.purge();
+			Player.updateNotificationAlbumArt(true);
+		} else if (view == optProceduralMissingAlbumArt) {
+			UI.proceduralMissingAlbumArt = optProceduralMissingAlbumArt.isChecked();
+			if (Player.songs.albumArtFetcher != null)
+				Player.songs.albumArtFetcher.purge();
+			Player.updateNotificationAlbumArt(true);
+		} else if (view == optProceduralAlbumArtSeed) {
+			showProceduralAlbumArtSeedDialog();
+			return;
 		} else if (view == optHandleCallKey) {
 			Player.handleCallKey = optHandleCallKey.isChecked();
 		} else if (view == optExternalFx) {
@@ -1978,9 +2005,48 @@ public final class ActivitySettings extends ClientActivity implements Player.Pla
 					ex.printStackTrace();
 				}
 				txtCustomMinutes = null;
+			} else if (txtProceduralAlbumArtSeed != null) {
+				try {
+					final String text = txtProceduralAlbumArtSeed.getText().toString().trim();
+					final long seed = ((text.length() == 0) ? 0 : Long.parseLong(text));
+					if (seed != DelaunayArtGenerator.userSeed) {
+						configsChanged = true;
+						//userSeed MUST be set before purging the caches (see AlbumArtFetcher.cacheAndDeliver())
+						DelaunayArtGenerator.userSeed = seed;
+						if (Player.songs.albumArtFetcher != null)
+							Player.songs.albumArtFetcher.purge();
+						Player.updateNotificationAlbumArt(true);
+					}
+				} catch (Throwable ex) {
+					//just ignore
+				}
+				if (optProceduralAlbumArtSeed != null)
+					optProceduralAlbumArtSeed.setSecondaryText(Long.toString(DelaunayArtGenerator.userSeed));
+				txtProceduralAlbumArtSeed = null;
 			}
 		}
 		dialog.dismiss();
+	}
+
+	private void showProceduralAlbumArtSeedDialog() {
+		final ActivityHost ctx = getHostActivity();
+		if (ctx == null)
+			return;
+
+		final LinearLayout l = (LinearLayout)UI.createDialogView(ctx, null);
+
+		//a previous dialog could have been dismissed without onClick(DialogInterface) being called
+		txtCustomMinutes = null;
+		txtProceduralAlbumArtSeed = UI.createDialogEditText(ctx, 0, Long.toString(DelaunayArtGenerator.userSeed), getText(R.string.opt_procedural_album_art_seed), InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED);
+		l.addView(txtProceduralAlbumArtSeed, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+		txtProceduralAlbumArtSeed.requestFocus();
+
+		final BgDialog dialog = new BgDialog(ctx, l, this);
+		dialog.setTitle(R.string.album_art);
+		dialog.setPositiveButton(R.string.ok);
+		dialog.setNegativeButton(R.string.cancel);
+		dialog.show();
 	}
 	
 	@Override

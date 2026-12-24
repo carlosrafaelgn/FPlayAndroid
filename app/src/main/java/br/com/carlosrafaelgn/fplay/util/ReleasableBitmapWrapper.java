@@ -36,13 +36,19 @@ import android.annotation.TargetApi;
 import android.graphics.Bitmap;
 import android.os.Build;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 public final class ReleasableBitmapWrapper {
+	public static final AtomicInteger count = new AtomicInteger();
 	private volatile int ref;
 	public volatile Bitmap bitmap;
-	public final Long albumId;
+	//the key under which this bitmap is (or would be) stored in BitmapLruCache: its type tells
+	//whether this is an actual album art (TYPE_ALBUM_ID) or a procedurally generated one (TYPE_PROCEDURAL)
+	public final BitmapLruCache.Key albumId;
 	public final int width, height, size;
 
-	public ReleasableBitmapWrapper(Bitmap bitmap, Long albumId) {
+	public ReleasableBitmapWrapper(Bitmap bitmap, BitmapLruCache.Key albumId) {
+		count.incrementAndGet();
 		this.ref = 1;
 		this.bitmap = bitmap;
 		this.albumId = albumId;

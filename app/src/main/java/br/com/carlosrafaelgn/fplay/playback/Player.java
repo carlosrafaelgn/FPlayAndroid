@@ -104,6 +104,8 @@ import br.com.carlosrafaelgn.fplay.plugin.wirelessvisualizer.WirelessVisualizer;
 import br.com.carlosrafaelgn.fplay.ui.BgListView;
 import br.com.carlosrafaelgn.fplay.ui.UI;
 import br.com.carlosrafaelgn.fplay.util.ArraySorter;
+import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
+import br.com.carlosrafaelgn.fplay.util.DelaunayArtGenerator;
 import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 import br.com.carlosrafaelgn.fplay.util.SerializableMap;
 import br.com.carlosrafaelgn.fplay.util.TextNormalizer;
@@ -214,6 +216,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static final int MSG_AUDIO_SINK_DOUBLE_CHECK_BT = 0x0121;
 	private static final int MSG_AUDIO_SINK_DOUBLE_CHECK_BT_2 = 0x0122;
 	private static final int MSG_BROADCAST_STATE_CHANGE = 0x0123;
+	private static final int MSG_NOTIFICATION_ALBUM_ART_FETCHED = 0x0124;
 
 	public static final int STATE_NEW = 0;
 	public static final int STATE_INITIALIZING = 1;
@@ -509,6 +512,9 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 				// Refer to the comments in broadcastStateChange()
 				//broadcastStateChange(msg.obj == null ? null : msg.obj.toString(), (msg.arg1 & 0x01) != 0, (msg.arg1 & 0x02) != 0);
 				refreshNotification();
+				break;
+			case MSG_NOTIFICATION_ALBUM_ART_FETCHED:
+				notificationAlbumArtFetched((ReleasableBitmapWrapper)msg.obj, msg.arg1);
 				break;
 			}
 		}
@@ -1809,7 +1815,8 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 						((extra == MediaPlayerBase.ERROR_NOT_FOUND) ? new FileNotFoundException() :
 							((extra == MediaPlayerBase.ERROR_TIMED_OUT) ? new MediaPlayerBase.TimeoutException() :
 								((extra == MediaPlayerBase.ERROR_UNSUPPORTED_FORMAT) ? new MediaPlayerBase.UnsupportedFormatException() :
-									new IOException())))));
+									((extra == MediaPlayerBase.ERROR_SECURITY) ? new SecurityException() :
+										new IOException()))))));
 				//_handleFailure used to be called only when howThePlayerStarted == SongList.HOW_NEXT_AUTO
 				//and the song was being prepared
 				if (howThePlayerStarted != SongList.HOW_CURRENT && howThePlayerStarted < 0)
@@ -2149,6 +2156,8 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 				if (metadata.icyUrl != null && metadata.icyUrl.length() > 0)
 					localSong.album = metadata.icyUrl;
 				localSong.title = Normalizer.normalize(title, Normalizer.Form.NFC).trim();
+				//invalidate the procedurally generated album art key (artist and title may have changed)
+				localSong.albumId = null;
 				localSong.updateExtraInfo();
 				localSong.invalidateNormalizedMetadata();
 				refreshNotification();
@@ -2166,6 +2175,8 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 				//Do not touch the album, as it might already contain the track's icy url
 				//localSong.album = "-";
 				localSong.title = Normalizer.normalize(metadata.title, Normalizer.Form.NFC).trim();
+				//invalidate the procedurally generated album art key (artist and title may have changed)
+				localSong.albumId = null;
 				localSong.updateExtraInfo();
 				localSong.invalidateNormalizedMetadata();
 				refreshNotification();
@@ -2349,6 +2360,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static final int OPT_MEDIACONTEXTBUFFERCONFIG = 0x0039;
 	private static final int OPT_RADIOSEARCHCOUNTRY = 0x003A;
 	private static final int OPT_RADIOSEARCHTAGS = 0x003B;
+	private static final int OPT_PROCEDURALALBUMARTSEED = 0x003C;
 
 	//values 0x01xx are shared among all effects
 	//static final int OPT_EQUALIZER_ENABLED = 0x0100;
@@ -2447,6 +2459,8 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static final int OPTBIT_ALBUMART_SONG_LIST = 68;
 	private static final int OPTBIT_AUTO_NIGHT_MODE = 69;
 	private static final int OPTBIT_RGB = 70;
+	private static final int OPTBIT_PROCEDURAL_ALBUMART = 71;
+	private static final int OPTBIT_PROCEDURAL_MISSING_ALBUMART = 72;
 
 	private static final int OPT_FAVORITEFOLDER0 = 0x10000;
 
@@ -2599,6 +2613,9 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		UI.displaySongNumberAndCount = opts.getBit(OPTBIT_DISPLAY_SONG_NUMBER_AND_COUNT, UI.lastVersionCode < 92);
 		UI.allowPlayerAboveLockScreen = opts.getBit(OPTBIT_ALLOW_LOCK_SCREEN, true);
 		UI.albumArtSongList = opts.getBit(OPTBIT_ALBUMART_SONG_LIST, Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP);
+		UI.proceduralAlbumArt = opts.getBit(OPTBIT_PROCEDURAL_ALBUMART, false);
+		UI.proceduralMissingAlbumArt = opts.getBit(OPTBIT_PROCEDURAL_MISSING_ALBUMART, true);
+		DelaunayArtGenerator.userSeed = opts.getLong(OPT_PROCEDURALALBUMARTSEED, 0);
 		filePrefetchSize = getFilePrefetchSizeFromOptions((opts.getBitI(OPTBIT_FILE_PREFETCH_SIZE1, 1) << 1) | opts.getBitI(OPTBIT_FILE_PREFETCH_SIZE0, 1));
 
 		if (!UI.isChromebook && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -2696,6 +2713,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		opts.put(OPT_MEDIACONTEXTBUFFERCONFIG, MediaContext.getBufferConfig());
 		opts.put(OPT_TRANSITION, UI.transitions);
 		opts.put(OPT_HEADSETHOOKACTIONS, headsetHookActions);
+		opts.put(OPT_PROCEDURALALBUMARTSEED, DelaunayArtGenerator.userSeed);
 		opts.putBit(OPTBIT_CONTROLMODE, controlMode);
 		opts.putBit(OPTBIT_BASSBOOSTMODE, bassBoostMode);
 		opts.putBit(OPTBIT_NEXTPREPARATION, nextPreparationEnabled);
@@ -2752,6 +2770,8 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		opts.putBit(OPTBIT_DISPLAY_SONG_NUMBER_AND_COUNT, UI.displaySongNumberAndCount);
 		opts.putBit(OPTBIT_ALLOW_LOCK_SCREEN, UI.allowPlayerAboveLockScreen);
 		opts.putBit(OPTBIT_ALBUMART_SONG_LIST, UI.albumArtSongList);
+		opts.putBit(OPTBIT_PROCEDURAL_ALBUMART, UI.proceduralAlbumArt);
+		opts.putBit(OPTBIT_PROCEDURAL_MISSING_ALBUMART, UI.proceduralMissingAlbumArt);
 		final int filePrefetchSizeOption = getOptionsFromFilePrefetchSize(filePrefetchSize);
 		opts.putBit(OPTBIT_FILE_PREFETCH_SIZE0, (filePrefetchSizeOption & 1) != 0);
 		opts.putBit(OPTBIT_FILE_PREFETCH_SIZE1, (filePrefetchSizeOption & 2) != 0);
@@ -2861,31 +2881,48 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static AlbumArtFetcher notificationAlbumArtFetcher;
 	private static volatile Song notificationAlbumArtSong;
 	private static volatile int notificationAlbumArtRequestId;
+	//the value of notificationAlbumArtSong.albumId when the current album art was requested
+	private static volatile BitmapLruCache.Key notificationAlbumArtKey;
 	private static ReleasableBitmapWrapper notificationAlbumArt;
 
 	//Runs on a SECONDARY thread
 	@Override
 	public void albumArtFetched(ReleasableBitmapWrapper bitmap, int requestId) {
 		final Handler h = localHandler;
-		if (bitmap == null || requestId != notificationAlbumArtRequestId || h == null)
+		if (requestId != notificationAlbumArtRequestId || h == null)
 			return;
 
-		synchronized (theUI) {
-			if (requestId != notificationAlbumArtRequestId || notificationAlbumArt != null || bitmap.bitmap == null)
-				return;
-
+		//the current album art may have been kept while this request was pending, so it must be
+		//replaced (and released) on the MAIN thread, where the notification is built
+		if (bitmap != null)
 			bitmap.addRef();
+		h.sendMessageAtTime(Message.obtain(h, MSG_NOTIFICATION_ALBUM_ART_FETCHED, requestId, 0, bitmap), SystemClock.uptimeMillis());
+	}
+
+	//Runs on the MAIN thread
+	private static void notificationAlbumArtFetched(ReleasableBitmapWrapper bitmap, int requestId) {
+		if (bitmap != null && (requestId != notificationAlbumArtRequestId || bitmap.bitmap == null)) {
+			bitmap.release();
+			bitmap = null;
+		}
+		if (requestId != notificationAlbumArtRequestId)
+			return;
+		synchronized (theUI) {
+			//nothing to do if there was nothing being displayed, and there is nothing new to display
+			if (bitmap == null && notificationAlbumArt == null)
+				return;
+			if (notificationAlbumArt != null)
+				notificationAlbumArt.release();
 			notificationAlbumArt = bitmap;
 		}
-
-		h.sendMessageAtTime(Message.obtain(h, MSG_BROADCAST_STATE_CHANGE), SystemClock.uptimeMillis());
+		refreshNotification();
 	}
 
 	//Runs on a SECONDARY thread
 	@Override
-	public Long albumIdForRequestId(int requestId) {
-		final Song song = notificationAlbumArtSong;
-		return ((song != null && requestId == notificationAlbumArtRequestId) ? song.albumId : null);
+	public BitmapLruCache.Key albumIdForRequestId(int requestId) {
+		final BitmapLruCache.Key key = notificationAlbumArtKey;
+		return ((requestId == notificationAlbumArtRequestId) ? key : null);
 	}
 
 	//Runs on a SECONDARY thread
@@ -2901,34 +2938,70 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		return 0;
 	}
 
-	private static void updateNotificationAlbumArt() {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || thePlayer == null || !UI.albumArtSongList)
+	//Runs on a SECONDARY thread
+	@Override
+	public long proceduralSeedForRequestId(int requestId) {
+		final Song song = notificationAlbumArtSong;
+		return ((song != null && requestId == notificationAlbumArtRequestId) ? AlbumArtFetcher.getProceduralSeed(song) : 0);
+	}
+
+	//purgeCache must be true only when called because of a change in the settings
+	public static void updateNotificationAlbumArt(boolean purgeCache) {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP || thePlayer == null)
 			return;
+		if (!UI.albumArtSongList) {
+			if (purgeCache) {
+				//remove the album art from the notification and stop the fetcher
+				destroyNotificationAlbumArt();
+				refreshNotification();
+			}
+			return;
+		}
 		final Song song = localSong;
-		if (notificationAlbumArtSong == song)
+		if (purgeCache) {
+			if (notificationAlbumArtFetcher != null)
+				notificationAlbumArtFetcher.purge();
+		} else if (notificationAlbumArtSong == song && (song == null || notificationAlbumArtKey == null || notificationAlbumArtKey.equals(AlbumArtFetcher.getAlbumArtKey(song)))) {
+			//same song, and its album art key has not changed since the last request (the metadata
+			//handler sets song.albumId to null when title or artist change, and getAlbumArtKey()
+			//computes the new key)
 			return;
+		}
 		if (notificationAlbumArtFetcher != null)
 			notificationAlbumArtFetcher.cancelRequest(notificationAlbumArtRequestId, thePlayer);
-		final boolean validAlbumArt = (song != null && song.validAlbumArt && (song.albumId == null || song.albumId != 0L));
+		final BitmapLruCache.Key albumArtKey = ((song == null) ? null : AlbumArtFetcher.getAlbumArtKey(song));
+		final boolean validAlbumArt = (song != null && AlbumArtFetcher.canAlbumArtBeFetched(albumArtKey));
 		if (validAlbumArt && notificationAlbumArtFetcher == null)
 			notificationAlbumArtFetcher = new AlbumArtFetcher(AlbumArtFetcher.DEFAULT_MAX_SIZE, 1);
 		final int requestId = (validAlbumArt ? notificationAlbumArtFetcher.getNextRequestId() : 0);
+		//when requesting a new album art for the same song, keep displaying the current one until
+		//the new one arrives (notificationAlbumArtFetched() replaces it), in order to avoid flickering
+		final boolean keepCurrentAlbumArt = (validAlbumArt && notificationAlbumArtSong == song);
 		synchronized (theUI) {
-			if (notificationAlbumArt != null) {
+			if (!keepCurrentAlbumArt && notificationAlbumArt != null) {
 				notificationAlbumArt.release();
 				notificationAlbumArt = null;
 			}
 			notificationAlbumArtSong = song;
+			notificationAlbumArtKey = albumArtKey;
 			notificationAlbumArtRequestId = requestId;
 		}
 		if (validAlbumArt) {
-			final ReleasableBitmapWrapper albumArt = notificationAlbumArtFetcher.getAlbumArt(song.albumId, 512, requestId, thePlayer);
+			final ReleasableBitmapWrapper albumArt = notificationAlbumArtFetcher.getAlbumArt(albumArtKey, 512, requestId, thePlayer);
 			if (albumArt != null) {
 				synchronized (theUI) {
+					if (notificationAlbumArt != null)
+						notificationAlbumArt.release();
 					notificationAlbumArt = albumArt;
 				}
 			}
 		}
+		//when called from the settings, nobody else will refresh the notification (if the new
+		//album art is fetched asynchronously, albumArtFetched() will refresh it once again later)
+		//refreshNotification() calls updateNotificationAlbumArt(false), which returns right away,
+		//as notificationAlbumArtSong == localSong at this point
+		if (purgeCache)
+			refreshNotification();
 	}
 
 	private static Bitmap getNotificationAlbumArtBitmap() {
@@ -2940,6 +3013,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static void destroyNotificationAlbumArt() {
 		synchronized (theUI) {
 			notificationAlbumArtSong = null;
+			notificationAlbumArtKey = null;
 			notificationAlbumArtRequestId = 0;
 			if (notificationAlbumArt != null) {
 				notificationAlbumArt.release();
@@ -4199,6 +4273,10 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		if (notificationBroadcastPending) {
 			localHandler.removeMessages(MSG_BROADCAST_STATE_CHANGE);
 			notificationBroadcastPending = false;
+			//the cancelled message would have called refreshNotification(), which always passes
+			//titleOrSongHaveChanged = true (for example, after a new album art has been fetched),
+			//so that must not be lost, otherwise the media session would keep outdated metadata
+			titleOrSongHaveChanged = true;
 		}
 		final long now = SystemClock.uptimeMillis();
 		if (notificationLastUpdateTime == 0) {
@@ -4234,7 +4312,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 			}
 		}
 		notificationLastUpdateTime = now;
-		updateNotificationAlbumArt();
+		updateNotificationAlbumArt(false);
 		try {
 			notificationManager.notify(NOTIFICATION_ID, getNotification());
 		} catch (Throwable ex) {

@@ -147,6 +147,9 @@
     <string name="albumL">1 album</string>
     <string name="albumsL">alben</string>
     <string name="album_art">Album Cover</string>
+    <string name="opt_procedural_album_art">Echte Album Cover durch prozedural generierte Bilder ersetzen</string>
+    <string name="opt_procedural_missing_album_art">Fehlende Album Cover durch prozedural generierte Bilder ersetzen</string>
+    <string name="opt_procedural_album_art_seed">Startwert für prozedural generierte Bilder</string>
     <string name="track">Track</string>
     <string name="trackL">1 titel</string>
     <string name="tracksL">titeln</string>

@@ -675,6 +675,12 @@ public final class ActivityVisualizer extends Activity implements br.com.carlosr
 	@Override
 	public void onPlayerMetadataChanged(Song currentSong) {
 		updateTitle();
+		//let the visualizer know the metadata has changed (for example, AlbumArtVisualizer may need
+		//to request a new procedurally generated image, as the song's artist may have changed)
+		final Visualizer v = visualizer;
+		final SongInfo s = songInfo;
+		if (v != null && s != null && currentSong != null)
+			v.onPlayerChanged(currentSong.info(s), false, null);
 	}
 
 	@Override

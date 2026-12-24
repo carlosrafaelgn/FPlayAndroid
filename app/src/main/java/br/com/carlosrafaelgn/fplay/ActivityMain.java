@@ -800,7 +800,7 @@ public final class ActivityMain extends ClientActivity implements Timer.TimerHan
 			for (int i = list.getChildCount() - 1; i >= 0; i--) {
 				final View view = list.getChildAt(i);
 				if (view instanceof SongView)
-					((SongView)view).updateIfCurrent();
+					((SongView)view).updateIfCurrent(Player.songs.albumArtFetcher);
 			}
 		}
 	}

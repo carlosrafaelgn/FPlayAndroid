@@ -48,6 +48,7 @@ import br.com.carlosrafaelgn.fplay.plugin.SongInfo;
 import br.com.carlosrafaelgn.fplay.plugin.Visualizer;
 import br.com.carlosrafaelgn.fplay.ui.UI;
 import br.com.carlosrafaelgn.fplay.ui.drawable.TextIconDrawable;
+import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
 import br.com.carlosrafaelgn.fplay.util.ColorUtils;
 import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 
@@ -67,6 +68,7 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 	private long currentSongInfoId;
 	private volatile int version;
 	private volatile String nextPath;
+	private volatile long nextProceduralSeed;
 	private volatile ReleasableBitmapWrapper nextBmp;
 
 	/**
@@ -155,7 +157,25 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 			releaseBitmapsAndSetCurrentSong(currentSongInfo);
 			updateRects(); //force the album icon to be displayed
 			nextPath = currentSongInfo.path;
+			nextProceduralSeed = AlbumArtFetcher.getProceduralSeed(currentSongInfo);
 			albumArtFetcher.getAlbumArtForFile(0, version, this);
+		} else if (albumArtFetcher != null) {
+			//same song, but its metadata may have changed (such as the artist of an HTTP song), which
+			//changes its procedurally generated image: request it again, but keep displaying the
+			//current image until the new one arrives (MSG_IMAGE_LOADED replaces it)
+			final long proceduralSeed = AlbumArtFetcher.getProceduralSeed(currentSongInfo);
+			if (proceduralSeed != nextProceduralSeed) {
+				synchronized (sync) {
+					version++;
+					if (nextBmp != null) {
+						nextBmp.release();
+						nextBmp = null;
+					}
+					nextPath = currentSongInfo.path;
+					nextProceduralSeed = proceduralSeed;
+				}
+				albumArtFetcher.getAlbumArtForFile(0, version, this);
+			}
 		}
 		invalidate();
 	}
@@ -234,6 +254,7 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 		srcRect = null;
 		dstRect = null;
 		nextPath = null;
+		nextProceduralSeed = 0;
 	}
 
 	private void updateRects() {
@@ -344,10 +365,18 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 	 */
 	@Override
 	public void albumArtFetched(ReleasableBitmapWrapper bitmap, int requestId) {
-		if (bitmap == null)
-			return;
 		synchronized (sync) {
 			if (version == requestId) {
+				if (bitmap == null) {
+					//there is no new image, so remove the current one (which may have been kept while
+					//this request was pending), by letting MSG_IMAGE_LOADED handle a null nextBmp
+					if (nextBmp != null) {
+						nextBmp.release();
+						nextBmp = null;
+					}
+					MainHandler.sendMessage(this, MSG_IMAGE_LOADED, requestId, 0);
+					return;
+				}
 				bitmap.addRef();
 				if (nextBmp != null)
 					nextBmp.release();
@@ -359,7 +388,7 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 
 	//Runs on a SECONDARY thread
 	@Override
-	public Long albumIdForRequestId(int requestId) {
+	public BitmapLruCache.Key albumIdForRequestId(int requestId) {
 		return null;
 	}
 
@@ -375,5 +404,13 @@ public final class AlbumArtVisualizer extends View implements Visualizer, MainHa
 	@Override
 	public long artistIdForRequestId(int requestId) {
 		return 0;
+	}
+
+	//Runs on a SECONDARY thread
+	@Override
+	public long proceduralSeedForRequestId(int requestId) {
+		synchronized (sync) {
+			return ((version == requestId) ? nextProceduralSeed : 0);
+		}
 	}
 }

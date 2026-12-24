@@ -147,6 +147,9 @@
     <string name="albumL">1 album</string>
     <string name="albumsL">albums</string>
     <string name="album_art">Art de l\'album</string>
+    <string name="opt_procedural_album_art">Remplacer les vrais arts d\'album par des images générées de manière procédurale</string>
+    <string name="opt_procedural_missing_album_art">Remplacer les arts d\'album manquants par des images générées de manière procédurale</string>
+    <string name="opt_procedural_album_art_seed">Graine des images générées de manière procédurale</string>
     <string name="track">Track</string>
     <string name="trackL">1 track</string>
     <string name="tracksL">tracks</string>

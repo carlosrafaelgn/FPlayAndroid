@@ -154,6 +154,9 @@
 	<string name="albumL">1 个专辑</string>
 	<string name="albumsL">专辑</string>
 	<string name="album_art">专辑封面</string>
+    <string name="opt_procedural_album_art">用程序生成的图像替换真实的专辑封面</string>
+    <string name="opt_procedural_missing_album_art">用程序生成的图像替换缺失的专辑封面</string>
+    <string name="opt_procedural_album_art_seed">程序生成图像的种子</string>
 	<string name="track">轨道</string>
 	<string name="trackL">1 个轨道</string>
 	<string name="tracksL">轨道</string>

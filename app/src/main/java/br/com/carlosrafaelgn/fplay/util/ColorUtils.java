@@ -34,6 +34,21 @@ package br.com.carlosrafaelgn.fplay.util;
 
 public final class ColorUtils {
 	public static final class HSV {
+		public static double wrapHue360(double hue360) {
+			hue360 %= 360.0;
+			return hue360 < 0.0 ? hue360 + 360.0 : hue360;
+		}
+
+		//shortest-arc interpolation between two hues in [0, 360[
+		public static double lerpHue360(double hue360_0, double hue360_1, double t) {
+			double diff = hue360_1 - hue360_0;
+			if (diff > 180.0)
+				diff -= 360.0;
+			else if (diff < -180.0)
+				diff += 360.0;
+			return wrapHue360(hue360_0 + diff * t);
+		}
+
 		public double h, s, v;
 		
 		public HSV() {
@@ -160,6 +175,22 @@ public final class ColorUtils {
 			if (b > 255) b = 255;
 			return 0xff000000 | (invert ? ((b << 16) | (g << 8) | r) : ((r << 16) | (g << 8) | b));
 		}
+
+		public void toOKLab(double[] out) {
+			ColorUtils.toOKLab(toRGB(false), out);
+		}
+	}
+
+	public static int clamp(int val, int min, int max) {
+		return Math.max(min, Math.min(val, max));
+	}
+
+	public static float clamp(float val, float min, float max) {
+		return Math.max(min, Math.min(val, max));
+	}
+
+	public static double clamp(double val, double min, double max) {
+		return Math.max(min, Math.min(val, max));
 	}
 
 	public static int blend(int rgb1, int rgb2, float perc1) {
@@ -187,9 +218,19 @@ public final class ColorUtils {
 			b1 = 0;
 		return 0xff000000 | (r1 << 16) | (g1 << 8) | b1;
 	}
-	
+
+	private static double sRGBToLinear(double c) {
+		return (c <= 0.04045) ? (c / 12.92) : Math.pow((c + 0.055) / 1.055, 2.4);
+	}
+
+	private static int linearToSRGB8(double c) {
+		c = (c <= 0.0031308) ? (c * 12.92) : (1.055 * Math.pow(c, 1.0 / 2.4) - 0.055);
+		return clamp((int)((c * 255.0) + 0.5), 0, 255);
+	}
+
 	public static double relativeLuminance(int rgb) {
-		//http://www.w3.org/TR/2007/WD-WCAG20-TECHS-20070517/Overview.html#G18
+		//Old version: http://www.w3.org/TR/2007/WD-WCAG20-TECHS-20070517/Overview.html#G18
+		/*
 		double RsRGB = (double)((rgb >>> 16) & 0xff) / 255.0,
 		GsRGB = (double)((rgb >>> 8) & 0xff) / 255.0,
 		BsRGB = (double)(rgb & 0xff) / 255.0,
@@ -198,6 +239,13 @@ public final class ColorUtils {
 		if (GsRGB <= 0.03928) G = GsRGB / 12.92; else G = Math.pow((GsRGB + 0.055) / 1.055, 2.4);
 		if (BsRGB <= 0.03928) B = BsRGB / 12.92; else B = Math.pow((BsRGB + 0.055) / 1.055, 2.4);
 		return (0.2126 * R) + (0.7152 * G) + (0.0722 * B);
+		*/
+
+		//sRGBToLinear() uses the new definition (which is almost the same):
+		//https://github.com/w3c/wcag/blob/main/guidelines/terms/20/relative-luminance.html
+		return (0.2126 * sRGBToLinear((double)((rgb >>> 16) & 0xff) / 255.0)) + //r
+			(0.7152 * sRGBToLinear((double)((rgb >>> 8) & 0xff) / 255.0)) + //g
+			(0.0722 * sRGBToLinear((double)(rgb & 0xff) / 255.0)); //b
 	}
 	
 	public static double contrastRatioL(double luminance1, double luminance2) {
@@ -231,7 +279,7 @@ public final class ColorUtils {
 		final int[] colors = new int[31 * 5];
 		hsv.h = 0.0;
 		hsv.s = 0.0;
-		hsv.v = 4.0 / 4.0;
+		hsv.v = 1.0; //4.0 / 4.0;
 		colors[0] = hsv.toRGBWeb(false);
 		hsv.v = 3.0 / 4.0;
 		colors[1] = hsv.toRGBWeb(false);
@@ -256,5 +304,29 @@ public final class ColorUtils {
 			colors[i + 9] = hsv.toRGBWeb(false);
 		}
 		return colors;
+	}
+
+	public static int fromOKLab(double[] lab) {
+		final double l_ = lab[0] + 0.3963377774 * lab[1] + 0.2158037573 * lab[2];
+		final double m_ = lab[0] - 0.1055613458 * lab[1] - 0.0638541728 * lab[2];
+		final double s_ = lab[0] - 0.0894841775 * lab[1] - 1.2914855480 * lab[2];
+		final double l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+		return (0xff000000 |
+			(linearToSRGB8( 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s) << 16) | //r
+			(linearToSRGB8(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s) << 8) | //g
+			linearToSRGB8(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s) //b
+		);
+	}
+
+	public static void toOKLab(int rgb, double[] out) {
+		final double r = sRGBToLinear((double)((rgb >>> 16) & 0xff) / 255.0);
+		final double g = sRGBToLinear((double)((rgb >>> 8) & 0xff) / 255.0);
+		final double b = sRGBToLinear((double)(rgb & 0xff) / 255.0);
+		final double l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+		final double m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+		final double s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+		out[0] = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+		out[1] = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+		out[2] = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
 	}
 }

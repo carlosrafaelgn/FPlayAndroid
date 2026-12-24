@@ -60,9 +60,37 @@ import java.util.Map;
 // This class is not thread safe and its uses must be synchronized
 @SuppressWarnings("NonAtomicOperationOnVolatileField")
 public final class BitmapLruCache {
+	public static final class Key {
+		public static final int TYPE_ALBUM_ID = 0;
+		public static final int TYPE_PROCEDURAL = 1;
+
+		public final int type;
+		public final long key;
+
+		public Key(int type, long key) {
+			this.type = type;
+			this.key = key;
+		}
+
+		@Override
+		public boolean equals(Object o) {
+			if (o == this)
+				return true;
+			if (!(o instanceof Key))
+				return false;
+			final Key k = (Key)o;
+			return (k.type == type && k.key == key);
+		}
+
+		@Override
+		public int hashCode() {
+			return (Long.hashCode(key) ^ type);
+		}
+	}
+
 	private volatile int size;
 	private final int maxSize, maxItems;
-	private final LinkedHashMap<Long, ReleasableBitmapWrapper> map;
+	private final LinkedHashMap<Key, ReleasableBitmapWrapper> map;
 
 	//When maxItems is 0, there is no limit for the number of items,
 	//and the cache is limited only by maxSize
@@ -72,11 +100,11 @@ public final class BitmapLruCache {
 		this.map = new LinkedHashMap<>(0, 0.75f, true);
 	}
 	
-	public ReleasableBitmapWrapper get(Long key) {
+	public ReleasableBitmapWrapper get(Key key) {
 		return map.get(key);
 	}
 	
-	public ReleasableBitmapWrapper put(Long key, ReleasableBitmapWrapper value) {
+	public ReleasableBitmapWrapper put(Key key, ReleasableBitmapWrapper value) {
 		ReleasableBitmapWrapper previous;
 		
 		size += value.size;
@@ -95,7 +123,7 @@ public final class BitmapLruCache {
 	
 	public void trimToSize(int maxSize) {
 		while (((size > maxSize && size > 0) || (maxItems > 0 && map.size() > maxItems)) && !map.isEmpty()) {
-			//Map.Entry<Long, Bitmap> toEvict = map.eldest();
+			//Map.Entry<Key, Bitmap> toEvict = map.eldest();
 			
 			//According to this source file: http://grepcode.com/file/repository.grepcode.com/java/root/jdk/openjdk/6-b27/java/util/LinkedHashMap.java
 			//the eldest entry is header.after
@@ -105,12 +133,12 @@ public final class BitmapLruCache {
 			//If they do so, then the eldest entry (header.after) is the first entry returned by
 			//LinkedHashIterator.nextEntry() (which, in turn, is the value returned by EntryIterator.next())
 			
-			Map.Entry<Long, ReleasableBitmapWrapper> toEvict = map.entrySet().iterator().next();
+			Map.Entry<Key, ReleasableBitmapWrapper> toEvict = map.entrySet().iterator().next();
 			
 			if (toEvict == null)
 				break;
 			
-			final Long key = toEvict.getKey();
+			final Key key = toEvict.getKey();
 			final ReleasableBitmapWrapper value = toEvict.getValue();
 			map.remove(key);
 			if (value != null) {
@@ -120,7 +148,7 @@ public final class BitmapLruCache {
 		}
 	}
 	
-	public ReleasableBitmapWrapper remove(Long key) {
+	public ReleasableBitmapWrapper remove(Key key) {
 		ReleasableBitmapWrapper previous;
 		previous = map.remove(key);
 		if (previous != null) {

@@ -160,6 +160,9 @@
     <string name="albumL">1 album</string>
     <string name="albumsL">albums</string>
     <string name="album_art">Album art</string>
+    <string name="opt_procedural_album_art">Replace actual album arts with procedurally generated images</string>
+    <string name="opt_procedural_missing_album_art">Replace missing album arts with procedurally generated images</string>
+    <string name="opt_procedural_album_art_seed">Seed for procedurally generated images</string>
     <string name="track">Track</string>
     <string name="trackL">1 track</string>
     <string name="tracksL">tracks</string>

@@ -314,7 +314,7 @@ public final class SerializableMap {
 		if (o == null || !(o instanceof Long))
 			return 0;
 		return (Long)o;
-	}
+	}*/
 
 	public long getLong(int key, long defaultValue) {
 		final Object o = dict.get(key);
@@ -323,7 +323,7 @@ public final class SerializableMap {
 		return (Long)o;
 	}
 
-	public float getFloat(int key) {
+	/*public float getFloat(int key) {
 		final Object o = dict.get(key);
 		if (o == null || !(o instanceof Float))
 			return 0;

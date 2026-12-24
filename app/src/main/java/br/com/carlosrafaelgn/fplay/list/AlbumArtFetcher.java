@@ -49,8 +49,10 @@ import android.os.SystemClock;
 import java.io.InputStream;
 
 import br.com.carlosrafaelgn.fplay.playback.Player;
+import br.com.carlosrafaelgn.fplay.plugin.SongInfo;
 import br.com.carlosrafaelgn.fplay.ui.UI;
 import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
+import br.com.carlosrafaelgn.fplay.util.DelaunayArtGenerator;
 import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 
 //Good information:
@@ -60,19 +62,30 @@ import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 	public interface AlbumArtFetcherListener {
 		//Runs on a SECONDARY thread
+		//When the actual album art is missing and UI.proceduralMissingAlbumArt is true, bitmap
+		//is a procedurally generated image, and bitmap.albumId.type is TYPE_PROCEDURAL
 		void albumArtFetched(ReleasableBitmapWrapper bitmap, int requestId);
 
 		//Runs on a SECONDARY thread
-		Long albumIdForRequestId(int requestId);
+		//null means the album id is unknown (fileUriForRequestId() and artistIdForRequestId() will be used)
+		//TYPE_ALBUM_ID keys fetch the actual album art, TYPE_PROCEDURAL keys generate an image using key.key as seed
+		BitmapLruCache.Key albumIdForRequestId(int requestId);
 
 		//Runs on a SECONDARY thread
 		String fileUriForRequestId(int requestId);
 
 		//Runs on a SECONDARY thread
 		long artistIdForRequestId(int requestId);
+
+		//Runs on a SECONDARY thread
+		//Only called when the actual album art is missing, albumIdForRequestId() did not return a
+		//TYPE_PROCEDURAL key and UI.proceduralMissingAlbumArt is true
+		//Must return 0 if no procedurally generated image should be used (see getProceduralSeed())
+		long proceduralSeedForRequestId(int requestId);
 	}
 
 	public static final int DEFAULT_MAX_SIZE = 8 * 1024 * 1024;
+	//Used only by the file browser (FileSt.albumId) to indicate the album has no actual album art
 	public static final Long ZERO_ALBUM_ID = 0L;
 
 	private final Object sync;
@@ -82,6 +95,9 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 	private final String[] artistAlbumArtProjection, audioAlbumIdProjection, tempSelection;
 	private final Uri audioExternalUri;
 	private volatile BitmapLruCache cache;
+	//incremented by purge(), so that bitmaps created before a purge (possibly using outdated
+	//settings) are not added to the cache after it
+	private volatile int cacheGeneration;
 	private byte[] tempStorage;
 	private Canvas canvas;
 	private Paint paint;
@@ -120,7 +136,7 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 		tempStorage = new byte[16384];
 		canvas = new Canvas();
 		paint = new Paint();
-		paint.setAntiAlias(false);
+		paint.setAntiAlias(true);
 		paint.setFilterBitmap(true);
 		paint.setDither(false);
 		srcR = new Rect();
@@ -164,9 +180,12 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 		final AlbumArtFetcherListener listener = (AlbumArtFetcherListener)msg.obj;
 		final Canvas canvas = this.canvas;
 		final Paint paint = this.paint;
+		//must be read before reading any settings (such as UI.proceduralAlbumArt)
+		final int generation = cacheGeneration;
 		msg.obj = null;
 		String fileUri = null;
-		Long albumId;
+		BitmapLruCache.Key key;
+		Long albumId = null;
 		long artistId = 0;
 		Bitmap bitmap = null, bitmap2 = null;
 		ReleasableBitmapWrapper w;
@@ -180,11 +199,20 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 			return true;
 		}
 
-		if ((albumId = listener.albumIdForRequestId(msg.what)) == null &&
+		if ((key = listener.albumIdForRequestId(msg.what)) == null &&
 			(fileUri = listener.fileUriForRequestId(msg.what)) == null &&
 			(artistId = listener.artistIdForRequestId(msg.what)) == 0) {
-			listener.albumArtFetched(null, msg.what);
+			albumArtMissing(listener, msg.what, msg.arg1, 0);
 			return true;
+		}
+
+		if (key != null) {
+			if (key.type == BitmapLruCache.Key.TYPE_PROCEDURAL) {
+				//the actual album art is already known to be missing
+				albumArtMissing(listener, msg.what, msg.arg1, key.key);
+				return true;
+			}
+			albumId = key.key;
 		}
 
 		try {
@@ -192,8 +220,10 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 				tempSelection[0] = fileUri;
 				final Cursor cursor = contentResolver.query(audioExternalUri, audioAlbumIdProjection, audioDataSelection, tempSelection, null);
 				if (cursor != null) {
-					if (cursor.moveToNext())
+					if (cursor.moveToNext()) {
 						albumId = cursor.getLong(0);
+						key = albumIdKey(albumId);
+					}
 					cursor.close();
 				}
 			}
@@ -202,7 +232,7 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 					return true;
 
 				synchronized (sync) {
-					if (cache != null && (w = cache.get(albumId)) != null) {
+					if (cache != null && (w = cache.get(key)) != null) {
 						listener.albumArtFetched(w, msg.what);
 						return true;
 					}
@@ -216,6 +246,7 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 					while (!opts.mCancel && cursor.moveToNext()) {
 						try {
 							albumId = cursor.getLong(0);
+							key = albumIdKey(albumId);
 							break;
 						} catch (Throwable ex) {
 							//try next album
@@ -225,12 +256,12 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 				}
 
 				if (albumId == null) {
-					listener.albumArtFetched(null, msg.what);
+					albumArtMissing(listener, msg.what, msg.arg1, 0);
 					return true;
 				}
 
 				synchronized (sync) {
-					if (cache != null && (w = cache.get(albumId)) != null) {
+					if (cache != null && (w = cache.get(key)) != null) {
 						listener.albumArtFetched(w, msg.what);
 						return true;
 					}
@@ -238,105 +269,109 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 			}
 
 			if (albumId == null || contentResolver == null) {
-				listener.albumArtFetched(null, msg.what);
+				albumArtMissing(listener, msg.what, msg.arg1, 0);
 				return true;
 			}
 
 			if (opts.mCancel)
 				return true;
 
-			opts.inJustDecodeBounds = true;
-			opts.inTempStorage = tempStorage;
-
-			final Uri albumArtUri = Uri.parse("content://media/external/audio/albumart/" + albumId);
-
-			inputStream = contentResolver.openInputStream(albumArtUri);
-			if (inputStream == null) {
-				listener.albumArtFetched(null, msg.what);
-				return true;
-			}
-			BitmapFactory.decodeStream(inputStream, null, opts);
-			try {
-				inputStream.close();
-			} catch (Throwable ex) {
-				//just ignore...
-			}
-			inputStream = null;
-
-			int ss = 0;
-			if (msg.arg1 > 0) {
-				int s = Math.max(opts.outWidth, opts.outHeight);
-				do {
-					ss++;
-					s >>= 1;
-				} while (s > msg.arg1);
+			if (UI.proceduralAlbumArt) {
+				bitmap = DelaunayArtGenerator.generate(albumId, msg.arg1 <= 0 ? 768 : msg.arg1, canvas, paint);
+				w = new ReleasableBitmapWrapper(bitmap, key);
 			} else {
-				ss = 1;
-			}
-			//opts.inInputShareable = false;
-			opts.inPreferQualityOverSpeed = false;
-			opts.inJustDecodeBounds = false;
-			opts.inScaled = false;
-			opts.inDensity = 0;
-			opts.inTargetDensity = 0;
-			opts.inPreferredConfig = Bitmap.Config.RGB_565;
-			opts.inSampleSize = 1 << (ss - 1);
-			if (opts.mCancel)
-				return true;
+				opts.inJustDecodeBounds = true;
+				opts.inTempStorage = tempStorage;
 
-			inputStream = contentResolver.openInputStream(albumArtUri);
-			if (inputStream == null) {
-				listener.albumArtFetched(null, msg.what);
-				return true;
-			}
-			bitmap = BitmapFactory.decodeStream(inputStream, null, opts);
-			if (bitmap == null) {
-				listener.albumArtFetched(null, msg.what);
-				return true;
-			}
-			try {
-				inputStream.close();
-			} catch (Throwable ex) {
-				//just ignore...
-			}
-			inputStream = null;
+				final Uri albumArtUri = Uri.parse("content://media/external/audio/albumart/" + albumId);
 
-			//I decided to do all this work here, because Bitmap.createScaledBitmap()
-			//creates a lot of temporary objects every time it is called, including
-			//a Canvas and a Paint
-			if (msg.arg1 <= 0 || (opts.outWidth == msg.arg1 && opts.outHeight == msg.arg1)) {
-				w = new ReleasableBitmapWrapper(bitmap, albumId);
-			} else {
-				srcR.right = opts.outWidth;
-				srcR.bottom = opts.outHeight;
-				if (srcR.right >= srcR.bottom) {
-					dstR.right = msg.arg1;
-					dstR.bottom = (srcR.bottom * msg.arg1) / srcR.right;
-					//if we are missing the size by a handful of pixels, let's just
-					//stretch the image a little bit... ;)
-					if ((msg.arg1 - dstR.bottom) <= UI._4dp)
-						dstR.bottom = msg.arg1;
+				inputStream = contentResolver.openInputStream(albumArtUri);
+				if (inputStream == null) {
+					albumArtMissing(listener, msg.what, msg.arg1, 0);
+					return true;
+				}
+				BitmapFactory.decodeStream(inputStream, null, opts);
+				try {
+					inputStream.close();
+				} catch (Throwable ex) {
+					//just ignore...
+				}
+				inputStream = null;
+
+				int ss = 0;
+				if (msg.arg1 > 0) {
+					int s = Math.max(opts.outWidth, opts.outHeight);
+					do {
+						ss++;
+						s >>= 1;
+					} while (s > msg.arg1);
 				} else {
-					dstR.bottom = msg.arg1;
-					dstR.right = (srcR.right * msg.arg1) / srcR.bottom;
-					//if we are missing the size by a handful of pixels, let's just
-					//stretch the image a little bit... ;)
-					if ((msg.arg1 - dstR.right) <= UI._4dp)
-						dstR.right = msg.arg1;
+					ss = 1;
 				}
-				bitmap2 = Bitmap.createBitmap(dstR.right, dstR.bottom, Bitmap.Config.RGB_565);
-				canvas.setBitmap(bitmap2);
-				canvas.drawBitmap(bitmap, srcR, dstR, paint);
-				bitmap.recycle();
-				w = new ReleasableBitmapWrapper(bitmap2, albumId);
+
+				//opts.inInputShareable = false;
+				opts.inPreferQualityOverSpeed = false;
+				opts.inJustDecodeBounds = false;
+				opts.inScaled = false;
+				opts.inDensity = 0;
+				opts.inTargetDensity = 0;
+				opts.inPreferredConfig = Bitmap.Config.RGB_565;
+				opts.inSampleSize = 1 << (ss - 1);
+				if (opts.mCancel)
+					return true;
+
+				inputStream = contentResolver.openInputStream(albumArtUri);
+				if (inputStream == null) {
+					albumArtMissing(listener, msg.what, msg.arg1, 0);
+					return true;
+				}
+				bitmap = BitmapFactory.decodeStream(inputStream, null, opts);
+				if (bitmap == null) {
+					albumArtMissing(listener, msg.what, msg.arg1, 0);
+					return true;
+				}
+				try {
+					inputStream.close();
+				} catch (Throwable ex) {
+					//just ignore...
+				}
+				inputStream = null;
+
+				//I decided to do all this work here, because Bitmap.createScaledBitmap()
+				//creates a lot of temporary objects every time it is called, including
+				//a Canvas and a Paint
+				if (msg.arg1 <= 0 || (opts.outWidth == msg.arg1 && opts.outHeight == msg.arg1)) {
+					w = new ReleasableBitmapWrapper(bitmap, key);
+				} else {
+					srcR.right = opts.outWidth;
+					srcR.bottom = opts.outHeight;
+					if (srcR.right >= srcR.bottom) {
+						dstR.right = msg.arg1;
+						dstR.bottom = (srcR.bottom * msg.arg1) / srcR.right;
+						//if we are missing the size by a handful of pixels, let's just
+						//stretch the image a little bit... ;)
+						if ((msg.arg1 - dstR.bottom) <= UI._4dp)
+							dstR.bottom = msg.arg1;
+					} else {
+						dstR.bottom = msg.arg1;
+						dstR.right = (srcR.right * msg.arg1) / srcR.bottom;
+						//if we are missing the size by a handful of pixels, let's just
+						//stretch the image a little bit... ;)
+						if ((msg.arg1 - dstR.right) <= UI._4dp)
+							dstR.right = msg.arg1;
+					}
+					bitmap2 = Bitmap.createBitmap(dstR.right, dstR.bottom, Bitmap.Config.RGB_565);
+					canvas.setBitmap(bitmap2);
+					canvas.drawBitmap(bitmap, srcR, dstR, paint);
+					bitmap.recycle();
+					w = new ReleasableBitmapWrapper(bitmap2, key);
+				}
 			}
 
-			synchronized (sync) {
-				if (cache != null) {
-					cache.put(albumId, w);
-					listener.albumArtFetched(w, msg.what);
-				}
-			}
+			//from now on, w owns the bitmap (and the catch block below must not recycle it)
+			bitmap = null;
+			bitmap2 = null;
+			cacheAndDeliver(key, w, generation, listener, msg.what);
 		} catch (Throwable ex) {
 			try {
 				if (bitmap != null)
@@ -356,7 +391,7 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 			} catch (Throwable ex2) {
 				ex2.printStackTrace();
 			}
-			listener.albumArtFetched(null, msg.what);
+			albumArtMissing(listener, msg.what, msg.arg1, 0);
 			ex.printStackTrace();
 			return true;
 		}
@@ -536,13 +571,88 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 		*/
 	}
 
+	//Runs on a SECONDARY thread
+	//Called when the actual album art is missing: replaces it with a procedurally generated
+	//image if UI.proceduralMissingAlbumArt is true, or notifies the listener with null otherwise
+	//seed can be 0, in which case the listener is asked for the seed
+	private void albumArtMissing(AlbumArtFetcherListener listener, int requestId, int desiredSize, long seed) {
+		if (opts.mCancel)
+			return;
+
+		//must be read before reading UI.proceduralMissingAlbumArt
+		final int generation = cacheGeneration;
+		final Canvas canvas = this.canvas;
+		final Paint paint = this.paint;
+		if (!UI.proceduralMissingAlbumArt || canvas == null || paint == null ||
+			(seed == 0 && (seed = listener.proceduralSeedForRequestId(requestId)) == 0)) {
+			listener.albumArtFetched(null, requestId);
+			return;
+		}
+
+		Bitmap bitmap = null;
+		try {
+			final BitmapLruCache.Key key = proceduralKey(seed);
+			ReleasableBitmapWrapper w;
+			synchronized (sync) {
+				if (cache == null)
+					return;
+				if ((w = cache.get(key)) != null) {
+					listener.albumArtFetched(w, requestId);
+					return;
+				}
+			}
+			bitmap = DelaunayArtGenerator.generate(seed, (desiredSize <= 0) ? 768 : desiredSize, canvas, paint);
+			//the TYPE_PROCEDURAL key tells the listener the actual album art is missing
+			w = new ReleasableBitmapWrapper(bitmap, key);
+			bitmap = null;
+			cacheAndDeliver(key, w, generation, listener, requestId);
+		} catch (Throwable ex) {
+			try {
+				if (bitmap != null)
+					bitmap.recycle();
+			} catch (Throwable ex2) {
+				ex2.printStackTrace();
+			}
+			listener.albumArtFetched(null, requestId);
+			ex.printStackTrace();
+		}
+	}
+
+	//Runs on a SECONDARY thread
+	//Adds w to the cache and delivers it to the listener, unless the cache has been purged since
+	//generation was read: in that case, w is still delivered, but it is not added to the cache, so
+	//that no later request will ever receive a bitmap created using outdated settings
+	private void cacheAndDeliver(BitmapLruCache.Key key, ReleasableBitmapWrapper w, int generation, AlbumArtFetcherListener listener, int requestId) {
+		final boolean deliver;
+		synchronized (sync) {
+			if (cache == null) {
+				//the fetcher has been stopped
+				deliver = false;
+			} else if (generation == cacheGeneration) {
+				//the cache takes ownership of w's initial reference
+				cache.put(key, w);
+				listener.albumArtFetched(w, requestId);
+				return;
+			} else {
+				deliver = true;
+			}
+		}
+		//listeners call addRef() inside albumArtFetched() if they keep the bitmap, so it is
+		//safe to release our reference afterwards
+		if (deliver)
+			listener.albumArtFetched(w, requestId);
+		w.release();
+	}
+
 	//Runs on the MAIN thread
-	public ReleasableBitmapWrapper getAlbumArt(Long albumId, int desiredSize, int requestId, AlbumArtFetcherListener listener) {
+	//key == null means the album id is unknown, and a TYPE_PROCEDURAL key means the actual album
+	//art is known to be missing (in which case the procedurally generated image, if any, is returned)
+	public ReleasableBitmapWrapper getAlbumArt(BitmapLruCache.Key key, int desiredSize, int requestId, AlbumArtFetcherListener listener) {
 		synchronized (sync) {
 			if (cache == null)
 				return null;
-			if (albumId != null) {
-				final ReleasableBitmapWrapper bitmap = cache.get(albumId);
+			if (key != null && (key.type != BitmapLruCache.Key.TYPE_PROCEDURAL || UI.proceduralMissingAlbumArt)) {
+				final ReleasableBitmapWrapper bitmap = cache.get(key);
 				if (bitmap != null) {
 					bitmap.addRef();
 					return bitmap;
@@ -552,6 +662,73 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 		if (handler != null)
 			handler.sendMessageAtTime(Message.obtain(handler, requestId, desiredSize, 0, listener), SystemClock.uptimeMillis());
 		return null;
+	}
+
+	//Runs on the MAIN thread (song.albumId must only be written on the MAIN thread)
+	//Returns the key that should be used when requesting song's album art (null means unknown)
+	//Songs that cannot have an actual album art (such as HTTP songs) have their TYPE_PROCEDURAL
+	//key computed and stored in song.albumId, which works as a cache (setting song.albumId to
+	//null invalidates it, and must be done whenever title, artist or album change)
+	public static BitmapLruCache.Key getAlbumArtKey(Song song) {
+		BitmapLruCache.Key key = song.albumId;
+		if (key == null && !song.validAlbumArt)
+			song.albumId = key = getMissingAlbumArtKey(song);
+		return key;
+	}
+
+	//Runs on ANY thread
+	//Returns the TYPE_PROCEDURAL key used to indicate song has no actual album art
+	public static BitmapLruCache.Key getMissingAlbumArtKey(Song song) {
+		return proceduralKey(getProceduralSeed(song));
+	}
+
+	//Runs on ANY thread
+	//Returns true if requesting an album art for key (obtained from getAlbumArtKey()) could
+	//produce an image, either an actual one or a procedurally generated one
+	public static boolean canAlbumArtBeFetched(BitmapLruCache.Key key) {
+		return (key == null || key.type != BitmapLruCache.Key.TYPE_PROCEDURAL || UI.proceduralMissingAlbumArt);
+	}
+
+	//Runs on ANY thread
+	public static BitmapLruCache.Key albumIdKey(long albumId) {
+		return new BitmapLruCache.Key(BitmapLruCache.Key.TYPE_ALBUM_ID, albumId);
+	}
+
+	//Runs on ANY thread
+	private static BitmapLruCache.Key proceduralKey(long seed) {
+		return new BitmapLruCache.Key(BitmapLruCache.Key.TYPE_PROCEDURAL, seed);
+	}
+
+	//Runs on ANY thread
+	private static boolean isValidProceduralSeedSource(String x) {
+		return (x != null && x.length() > 0 && (x.length() > 1 || x.charAt(0) != '-'));
+	}
+
+	//Runs on ANY thread
+	//HTTP songs use their artist, other songs use their album, artist or title (in this order)
+	//The returned seed is never 0, as 0 means "no seed" in proceduralSeedForRequestId()
+	private static long getProceduralSeed(boolean isHttp, String title, String artist, String album) {
+		final String x;
+		if (isHttp)
+			x = (isValidProceduralSeedSource(artist) ? artist : title);
+		else if (isValidProceduralSeedSource(album))
+			x = album;
+		else if (isValidProceduralSeedSource(artist))
+			x = artist;
+		else
+			x = title;
+		final long seed = DelaunayArtGenerator.fnv1a64((x == null) ? "" : x);
+		return ((seed == 0) ? 1 : seed);
+	}
+
+	//Runs on ANY thread
+	public static long getProceduralSeed(Song song) {
+		return getProceduralSeed(song.isHttp, song.title, song.artist, song.album);
+	}
+
+	//Runs on ANY thread
+	public static long getProceduralSeed(SongInfo songInfo) {
+		return getProceduralSeed(songInfo.isHttp, songInfo.title, songInfo.artist, songInfo.album);
 	}
 
 	//Runs on the MAIN thread
@@ -569,6 +746,20 @@ public final class AlbumArtFetcher implements Runnable, Handler.Callback {
 			handler.removeMessages(requestId, listener);
 	}
 	
+	//Runs on the MAIN thread
+
+	/**
+	 * Evict all bitmaps currently stored in the cache,
+	 * without stopping the fetcher.
+	 */
+	public void purge() {
+		synchronized (sync) {
+			cacheGeneration++;
+			if (cache != null)
+				cache.evictAll();
+		}
+	}
+
 	//Runs on the MAIN thread
 
 	/**

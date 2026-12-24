@@ -496,6 +496,7 @@ public final class UI implements Animation.AnimationListener, Interpolator {
 		isVerticalMarginLarge, keepScreenOn, doubleClickMode, marqueeTitle, blockBackKey, widgetTransparentBg, backKeyAlwaysReturnsToPlayerWhenBrowsing, wrapAroundList,
 		extraSpacing, albumArt, albumArtSongList, visualizerPortrait, scrollBarToTheLeft, expandSeekBar, notFullscreen, controlsToTheLeft, hasBorders, placeTitleAtTheBottom, placeControlsAtTheBottom, playWithLongPress,
 		isChromebook, largeTextIs22sp, displaySongNumberAndCount, allowPlayerAboveLockScreen, dimBackground, autoNightMode, deviceIsInNightMode, nightModeActive;
+	public static volatile boolean proceduralAlbumArt, proceduralMissingAlbumArt;
 	public static int _1dp, _4dp, _22sp, _18sp, _14sp, _22spBox, defaultCheckIconSize, _18spBox, _14spBox, _22spYinBox, _18spYinBox, _14spYinBox, _Largesp, _LargespBox, _LargespYinBox,
 		_Headingsp, _HeadingspBox, _HeadingspYinBox, controlLargeMargin, controlMargin, controlSmallMargin, controlXtraSmallMargin, dialogMargin, dialogDropDownVerticalMargin, verticalMargin,
 		menuMargin, strokeSize, thickDividerSize, defaultControlContentsSize, defaultControlSize, usableScreenWidth, usableScreenHeight, screenWidth, screenHeight, densityDpi, forcedOrientation,
@@ -1849,6 +1850,8 @@ public final class UI implements Animation.AnimationListener, Interpolator {
 			"\n\n- " + context.getText(R.string.hdr_display) + collon() + "RGB" +
 			"\n\n- " + context.getText(R.string.hdr_display) + collon() + context.getText(R.string.night_mode) +
 			"\n\n- " + context.getText(R.string.hdr_display) + collon() + context.getText(R.string.album_art) +
+			"\n\n- " + context.getText(R.string.hdr_display) + collon() + context.getText(R.string.opt_procedural_album_art) +
+			"\n\n- " + context.getText(R.string.hdr_display) + collon() + context.getText(R.string.opt_procedural_missing_album_art) +
 			//"\n\n- " + context.getText(R.string.hdr_display) + collon() + context.getText(R.string.place_controls_at_the_bottom) +
 			"\n\n" +
 			context.getText(R.string.check_it_out).toString();

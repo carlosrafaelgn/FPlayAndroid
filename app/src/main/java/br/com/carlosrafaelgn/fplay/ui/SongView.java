@@ -53,6 +53,7 @@ import br.com.carlosrafaelgn.fplay.list.BaseList;
 import br.com.carlosrafaelgn.fplay.list.Song;
 import br.com.carlosrafaelgn.fplay.ui.drawable.CoverDrawable;
 import br.com.carlosrafaelgn.fplay.ui.drawable.TextIconDrawable;
+import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
 import br.com.carlosrafaelgn.fplay.util.ColorUtils;
 import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 
@@ -63,6 +64,8 @@ public final class SongView extends View implements View.OnClickListener, View.O
 	private BaseList<Song> baseList;
 	private Handler handler;
 	private ReleasableBitmapWrapper albumArt;
+	//the value of song.albumId when the current album art was requested
+	private BitmapLruCache.Key requestedAlbumArtKey;
 	private boolean pendingAlbumArtRequest;
 
 	private int textX, currentX, leftMargin, rightMargin, rightMarginForDrawing;
@@ -181,9 +184,16 @@ public final class SongView extends View implements View.OnClickListener, View.O
 		ellipsizedExtraInfo = UI.ellipsizeText(song.extraInfo, UI._14sp, (numberAndCount == null) ? w : (numberAndCountX - textX - UI.controlMargin), false);
 	}
 
-	public void updateIfCurrent() {
+	//Called when the current song's metadata changes
+	public void updateIfCurrent(AlbumArtFetcher albumArtFetcher) {
 		if ((state & UI.STATE_CURRENT) != 0) {
 			processEllipsis();
+			//the metadata handler sets song.albumId to null when title or artist change (and the
+			//notification may have already computed the new key by now), so request the album art
+			//again if the key has changed, keeping the current one until the new one arrives
+			if (UI.albumArtSongList && albumArtFetcher != null && song != null && requestedAlbumArtKey != null &&
+				!requestedAlbumArtKey.equals(AlbumArtFetcher.getAlbumArtKey(song)))
+				requestAlbumArt(albumArtFetcher, true);
 			invalidate();
 		}
 	}
@@ -212,26 +222,7 @@ public final class SongView extends View implements View.OnClickListener, View.O
 			if (UI.isAccessibilityManagerEnabled)
 				setContentDescription(song.title);
 			if (UI.albumArtSongList && albumArtFetcher != null) {
-				if (pendingAlbumArtRequest) {
-					//just to invalidate a possible response from albumArtFetcher
-					pendingAlbumArtRequest = false;
-					albumArtFetcher.cancelRequest(requestId, this);
-					requestId++;
-				}
-				//a few devices detach views from the listview before recycling, hence attaching
-				//them back to the window without recreating the object
-				if (handler == null)
-					handler = new Handler(Looper.getMainLooper(), this);
-				if (albumArt != null) {
-					albumArt.release();
-					albumArt = null;
-				}
-				if (song.validAlbumArt && (song.albumId == null || song.albumId != 0L)) {
-					requestId = albumArtFetcher.getNextRequestId();
-					albumArt = albumArtFetcher.getAlbumArt(song.albumId, albumArtHeight, requestId, this);
-					if (!(pendingAlbumArtRequest = (albumArt == null)))
-						bitmapLeftPadding = leftMargin + ((albumArtHeight - albumArt.width) >> 1);
-				}
+				requestAlbumArt(albumArtFetcher, false);
 			}
 		} else if (!UI.displaySongNumberAndCount) {
 			return;
@@ -246,6 +237,36 @@ public final class SongView extends View implements View.OnClickListener, View.O
 			numberAndCountX = width - numberAndCountWidth - UI.controlMargin - rightMargin;
 		}
 		processEllipsis();
+	}
+
+	//keepCurrentAlbumArt: keep displaying the current album art while the request is pending
+	private void requestAlbumArt(AlbumArtFetcher albumArtFetcher, boolean keepCurrentAlbumArt) {
+		if (pendingAlbumArtRequest) {
+			//just to invalidate a possible response from albumArtFetcher
+			pendingAlbumArtRequest = false;
+			albumArtFetcher.cancelRequest(requestId, this);
+			requestId++;
+		}
+		//a few devices detach views from the listview before recycling, hence attaching
+		//them back to the window without recreating the object
+		if (handler == null)
+			handler = new Handler(Looper.getMainLooper(), this);
+		final BitmapLruCache.Key albumArtKey = AlbumArtFetcher.getAlbumArtKey(song);
+		requestedAlbumArtKey = albumArtKey;
+		ReleasableBitmapWrapper newAlbumArt = null;
+		if (AlbumArtFetcher.canAlbumArtBeFetched(albumArtKey)) {
+			requestId = albumArtFetcher.getNextRequestId();
+			newAlbumArt = albumArtFetcher.getAlbumArt(albumArtKey, albumArtHeight, requestId, this);
+			pendingAlbumArtRequest = (newAlbumArt == null);
+		}
+		//handleMessage() will replace the current album art when the request completes
+		if (keepCurrentAlbumArt && pendingAlbumArtRequest)
+			return;
+		if (albumArt != null)
+			albumArt.release();
+		albumArt = newAlbumArt;
+		if (albumArt != null)
+			bitmapLeftPadding = leftMargin + ((albumArtHeight - albumArt.width) >> 1);
 	}
 
 	@TargetApi(Build.VERSION_CODES.JELLY_BEAN)
@@ -392,6 +413,7 @@ public final class SongView extends View implements View.OnClickListener, View.O
 			albumArt.release();
 			albumArt = null;
 		}
+		requestedAlbumArtKey = null;
 		song = null;
 		ellipsizedTitle = null;
 		ellipsizedExtraInfo = null;
@@ -441,7 +463,8 @@ public final class SongView extends View implements View.OnClickListener, View.O
 
 	//Runs on a SECONDARY thread
 	@Override
-	public Long albumIdForRequestId(int requestId) {
+	public BitmapLruCache.Key albumIdForRequestId(int requestId) {
+		//song.albumId must not be written here (getAlbumArtKey() was already called by setItemState())
 		final Song song = this.song;
 		return ((requestId == this.requestId && song != null) ? song.albumId : null);
 	}
@@ -457,6 +480,13 @@ public final class SongView extends View implements View.OnClickListener, View.O
 	@Override
 	public long artistIdForRequestId(int requestId) {
 		return 0;
+	}
+
+	//Runs on a SECONDARY thread
+	@Override
+	public long proceduralSeedForRequestId(int requestId) {
+		final Song song = this.song;
+		return ((requestId == this.requestId && song != null) ? AlbumArtFetcher.getProceduralSeed(song) : 0);
 	}
 
 	//Runs on the MAIN thread
@@ -475,7 +505,10 @@ public final class SongView extends View implements View.OnClickListener, View.O
 			if (msg.what == requestId) {
 				pendingAlbumArtRequest = false;
 				if (handler != null && song != null) {
-					song.albumId = AlbumArtFetcher.ZERO_ALBUM_ID;
+					//mark the song as having no actual album art, unless song.albumId has changed
+					//since the request (or it was already marked)
+					if (song.albumId == requestedAlbumArtKey && (song.albumId == null || song.albumId.type != BitmapLruCache.Key.TYPE_PROCEDURAL))
+						song.albumId = requestedAlbumArtKey = AlbumArtFetcher.getMissingAlbumArtKey(song);
 					invalidate();
 				}
 			}
@@ -485,7 +518,10 @@ public final class SongView extends View implements View.OnClickListener, View.O
 		if (albumArt != null)
 			albumArt.release();
 		albumArt = bitmap;
-		song.albumId = bitmap.albumId;
+		//bitmap.albumId is a TYPE_PROCEDURAL key when the actual album art is missing, but do not
+		//store it if song.albumId has changed since the request (it would be outdated)
+		if (song.albumId == requestedAlbumArtKey)
+			song.albumId = requestedAlbumArtKey = bitmap.albumId;
 		bitmapLeftPadding = leftMargin + ((albumArtHeight - bitmap.width) >> 1);
 		invalidate();
 		return true;

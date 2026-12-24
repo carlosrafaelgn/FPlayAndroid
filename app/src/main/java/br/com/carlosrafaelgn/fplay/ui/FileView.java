@@ -54,6 +54,7 @@ import br.com.carlosrafaelgn.fplay.list.AlbumArtFetcher;
 import br.com.carlosrafaelgn.fplay.list.BaseList;
 import br.com.carlosrafaelgn.fplay.list.FileSt;
 import br.com.carlosrafaelgn.fplay.ui.drawable.TextIconDrawable;
+import br.com.carlosrafaelgn.fplay.util.BitmapLruCache;
 import br.com.carlosrafaelgn.fplay.util.ReleasableBitmapWrapper;
 
 public final class FileView extends LinearLayout implements View.OnClickListener, View.OnLongClickListener, AlbumArtFetcher.AlbumArtFetcherListener, Handler.Callback {
@@ -297,7 +298,7 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 				newAlbumArt = null;
 				if (UI.albumArt && albumArtFetcher != null) {
 					if ((file.albumId != null && file.albumId != 0L) || (file.albumId == null && file.artistIdForAlbumArt != 0)) {
-						newAlbumArt = albumArtFetcher.getAlbumArt(file.albumId, usableHeight, requestId, this);
+						newAlbumArt = albumArtFetcher.getAlbumArt(getAlbumArtKey(file), usableHeight, requestId, this);
 						pendingAlbumArtRequest = (newAlbumArt == null);
 					}
 				}
@@ -314,7 +315,7 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 				icon = UI.ICON_ALBUMART;
 				newAlbumArt = null;
 				if (UI.albumArt && albumArtFetcher != null && file.albumId != null && file.albumId != 0L) {
-					newAlbumArt = albumArtFetcher.getAlbumArt(file.albumId, usableHeight, requestId, this);
+					newAlbumArt = albumArtFetcher.getAlbumArt(getAlbumArtKey(file), usableHeight, requestId, this);
 					pendingAlbumArtRequest = (newAlbumArt == null);
 				}
 				albumArt = newAlbumArt;
@@ -558,9 +559,17 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 
 	//Runs on a SECONDARY thread
 	@Override
-	public Long albumIdForRequestId(int requestId) {
+	public BitmapLruCache.Key albumIdForRequestId(int requestId) {
 		final FileSt file = this.file;
-		return ((requestId == this.requestId && file != null) ? file.albumId : null);
+		return ((requestId == this.requestId && file != null) ? getAlbumArtKey(file) : null);
+	}
+
+	//Runs on ANY thread
+	//The file browser never uses procedurally generated images, so FileSt.albumId is still a Long
+	//(where ZERO_ALBUM_ID means the album has no actual album art)
+	private static BitmapLruCache.Key getAlbumArtKey(FileSt file) {
+		final Long albumId = file.albumId;
+		return ((albumId == null || albumId == 0L) ? null : AlbumArtFetcher.albumIdKey(albumId));
 	}
 
 	//Runs on a SECONDARY thread
@@ -574,6 +583,12 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 	public long artistIdForRequestId(int requestId) {
 		final FileSt file = this.file;
 		return ((requestId == this.requestId && file != null) ? file.artistIdForAlbumArt : 0);
+	}
+
+	//Runs on a SECONDARY thread
+	@Override
+	public long proceduralSeedForRequestId(int requestId) {
+		return 0;
 	}
 
 	//Runs on the MAIN thread
@@ -602,7 +617,7 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 		if (albumArt != null)
 			albumArt.release();
 		albumArt = bitmap;
-		file.albumId = bitmap.albumId;
+		file.albumId = ((bitmap.albumId != null && bitmap.albumId.type == BitmapLruCache.Key.TYPE_ALBUM_ID) ? bitmap.albumId.key : AlbumArtFetcher.ZERO_ALBUM_ID);
 		bitmapLeftPadding = leftMargin + ((usableHeight - bitmap.width) >> 1);
 		invalidate();
 		return true;
