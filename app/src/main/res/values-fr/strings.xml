@@ -333,6 +333,7 @@
     <string name="nothing">Rien</string>
     <string name="path">Chemin</string>
     <string name="radio_directory">Répertoire de la radio online</string>
+    <string name="radio_browser">Recherche de radio</string>
     <string name="all_kinds">Tout types</string>
     <string name="listeners">Auditeurs</string>
     <string name="connecting">Connexion&#8230;</string>

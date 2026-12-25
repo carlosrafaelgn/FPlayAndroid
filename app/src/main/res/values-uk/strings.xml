@@ -333,6 +333,7 @@
     <string name="nothing">Нічого</string>
     <string name="path">Шлях</string>
     <string name="radio_directory">Каталог інтернет радіо</string>
+    <string name="radio_browser">Радіо шукач</string>
     <string name="all_kinds">Всі типи</string>
     <string name="listeners">Слухачі</string>
     <string name="connecting">Підключення&#8230;</string>

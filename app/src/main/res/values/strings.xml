@@ -347,6 +347,7 @@
     <string name="nothing">Nothing</string>
     <string name="path">Path</string>
     <string name="radio_directory">Online radio directory</string>
+    <string name="radio_browser">Radio browser</string>
     <string name="all_kinds">All kinds</string>
     <string name="listeners">Listeners</string>
     <string name="connecting">Connecting&#8230;</string>

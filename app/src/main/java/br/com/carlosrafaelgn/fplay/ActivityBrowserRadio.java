@@ -53,7 +53,7 @@ import android.widget.TextView;
 import br.com.carlosrafaelgn.fplay.activity.ClientActivity;
 import br.com.carlosrafaelgn.fplay.activity.MainHandler;
 import br.com.carlosrafaelgn.fplay.list.BaseList;
-import br.com.carlosrafaelgn.fplay.list.CommunityRadioStationIndexList;
+import br.com.carlosrafaelgn.fplay.list.RadioBrowserAPIList;
 import br.com.carlosrafaelgn.fplay.list.FileSt;
 import br.com.carlosrafaelgn.fplay.list.RadioStation;
 import br.com.carlosrafaelgn.fplay.list.RadioStationGenre;
@@ -79,7 +79,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 	private TextView sep2, lblLoading;
 	private BgListView list;
 	private RadioStationGenre[] genres;
-	//countries[0] means "all countries" (only used by the community radio station index)
+	//countries[0] means "all countries" (only used by the Radio Browser API)
 	private volatile RadioStationGenre[] countries;
 	private volatile boolean loadingCountries;
 	private RadioStationList radioStationList;
@@ -157,7 +157,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 						if (Player.state >= Player.STATE_TERMINATING)
 							return;
 						final int[] resultCode = { 0 };
-						//for the community radio station index, m3uUrl is already the stream url (url_resolved)
+						//for the Radio Browser API, m3uUrl is already the stream url (url_resolved)
 						final String streamUrl = (radioStation.isShoutcast ? RadioStationResolver.resolveStreamUrlFromM3uUrl(radioStation.m3uUrl, resultCode) : radioStation.m3uUrl);
 						if (Player.state >= Player.STATE_TERMINATING)
 							return;
@@ -318,7 +318,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 				@Override
 				public void run() {
 					try {
-						final String[] names = CommunityRadioStationIndexList.fetchCountries();
+						final String[] names = RadioBrowserAPIList.fetchCountries();
 						if (names != null) {
 							final RadioStationGenre[] newCountries = new RadioStationGenre[names.length + 1];
 							newCountries[0] = allCountries;
@@ -380,7 +380,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 				Player.radioSearchTags = null;
 		}
 		if (!useShoutcast)
-			//the community radio station index always searches by term + country + tags
+			//the Radio Browser API always searches by term + country + tags
 			//(searchTerm cannot be null here, otherwise fetchStations() will fetch the favorites)
 			radioStationList.fetchStations(null, (Player.radioSearchTerm == null) ? "" : Player.radioSearchTerm, Player.radioSearchCountry, Player.radioSearchTags, firstSearch);
 		else if (Player.lastRadioSearchWasByGenre || Player.radioSearchTerm == null)
@@ -496,7 +496,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 			
 			LinearLayout.LayoutParams p;
 
-			//the community radio station index has no type/genre spinners: its searches
+			//the Radio Browser API has no type/genre spinners: its searches
 			//always use term + tags + country
 			if (useShoutcast) {
 				btnType = new BgSpinner<>(ctx);
@@ -569,7 +569,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 					message.setSpan(new ImageSpan(new TextIconDrawable(UI.ICON_SHOUTCASTTEXT, lbl.getTextColors().getDefaultColor(), w, UI._18sp, w), ImageSpan.ALIGN_BASELINE), providedBy.length() + 3, providedBy.length() + 4, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
 				} else {
 					externalUri = Uri.parse("https://www.radio-browser.info");
-					message = new SpannableStringBuilder(SafeURLSpan.parseSafeHtml(providedBy + "<br/>Community Radio Station Index <small>(<a href=\"https://www.radio-browser.info\">radio-browser.info</a>)</small>"));
+					message = new SpannableStringBuilder(SafeURLSpan.parseSafeHtml(providedBy + "<br/>Radio Browser API <small>(<a href=\"https://www.radio-browser.info\">radio-browser.info</a>)</small>"));
 				}
 			}
 			lbl.setText(message);
@@ -672,7 +672,7 @@ public final class ActivityBrowserRadio extends ClientActivity implements View.O
 	
 	@Override
 	protected void onCreate() {
-		radioStationList = (useShoutcast ? new ShoutcastRadioStationList(getText(R.string.tags).toString(), getText(R.string.listeners).toString(), "-", UI.emoji(getText(R.string.no_description).toString())) : new CommunityRadioStationIndexList(getText(R.string.tags).toString(), getText(R.string.no_country).toString(), UI.emoji(getText(R.string.no_description).toString()), getText(R.string.no_tags).toString()));
+		radioStationList = (useShoutcast ? new ShoutcastRadioStationList(getText(R.string.tags).toString(), getText(R.string.listeners).toString(), "-", UI.emoji(getText(R.string.no_description).toString())) : new RadioBrowserAPIList(getText(R.string.tags).toString(), getText(R.string.no_country).toString(), UI.emoji(getText(R.string.no_description).toString()), getText(R.string.no_tags).toString()));
 		radioStationList.setItemClickListener(this);
 		radioStationList.setActionListener(this);
 		radioStationList.setSelectionChangedListener(this);

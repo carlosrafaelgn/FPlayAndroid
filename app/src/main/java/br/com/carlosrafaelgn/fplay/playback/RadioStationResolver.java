@@ -37,7 +37,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 
-import br.com.carlosrafaelgn.fplay.list.CommunityRadioStationIndexList;
+import br.com.carlosrafaelgn.fplay.list.RadioBrowserAPIList;
 import br.com.carlosrafaelgn.fplay.list.RadioStation;
 import br.com.carlosrafaelgn.fplay.list.RadioStationList;
 import br.com.carlosrafaelgn.fplay.list.ShoutcastRadioStationList;
@@ -129,7 +129,7 @@ public final class RadioStationResolver {
 	}
 
 	public String resolve(String[] newPath) {
-		//stations from the Community Radio Station Index always have a uuid, which means
+		//stations from the Radio Browser API always have a uuid, which means
 		//this path came from an old Icecast station (dir.xiph.org), which cannot be resolved
 		if (!alive || (!isShoutcast && stationUuid == null))
 			return null;
@@ -150,17 +150,17 @@ public final class RadioStationResolver {
 			}
 		} else if (stationUuid != null) {
 			//first: try to fetch the station again, using its uuid (maybe something has changed)
-			final CommunityRadioStationIndexList communityList = new CommunityRadioStationIndexList("", "", "", "");
+			final RadioBrowserAPIList radioBrowserAPIList = new RadioBrowserAPIList("", "", "", "");
 			synchronized (sync) {
 				if (!alive)
 					return null;
-				radioStationList = communityList;
+				radioStationList = radioBrowserAPIList;
 			}
-			radioStation = communityList.fetchStationByUuid(stationUuid);
+			radioStation = radioBrowserAPIList.fetchStationByUuid(stationUuid);
 			if (!alive)
 				return null;
 			if (radioStation != null) {
-				//for the community radio station index, m3uUrl is already the stream url
+				//for the Radio Browser API, m3uUrl is already the stream url
 				if (newPath != null)
 					newPath[0] = radioStation.buildFullPath(radioStation.m3uUrl);
 				return radioStation.m3uUrl;
@@ -172,7 +172,7 @@ public final class RadioStationResolver {
 			if (!alive)
 				return null;
 			if (radioStationList == null)
-				radioStationList = (isShoutcast ? new ShoutcastRadioStationList("", "", "", "") : new CommunityRadioStationIndexList("", "", "", ""));
+				radioStationList = (isShoutcast ? new ShoutcastRadioStationList("", "", "", "") : new RadioBrowserAPIList("", "", "", ""));
 			list = radioStationList;
 		}
 		radioStation = list.tryToFetchRadioStationAgain(title);

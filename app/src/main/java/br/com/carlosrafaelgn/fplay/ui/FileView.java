@@ -320,7 +320,7 @@ public final class FileView extends LinearLayout implements View.OnClickListener
 				}
 				albumArt = newAlbumArt;
 				break;
-			case FileSt.TYPE_COMMUNITY_RADIO:
+			case FileSt.TYPE_RADIO_BROWSER_API:
 				icon = UI.ICON_RADIO;
 				if (getContext() != null)
 					secondaryText = getContext().getText(R.string.radio_directory).toString();

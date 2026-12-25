@@ -161,7 +161,7 @@ public abstract class RadioStationList extends BaseList<RadioStation> implements
 			final int version = Serializer.deserializeInt(bs);
 			final int count = Math.min(Serializer.deserializeInt(bs), MAX_COUNT);
 			//0x0101 is the same as 0x0100, but it has been introduced along with
-			//CommunityRadioStationIndexList, which old versions do not know how to read
+			//RadioBrowserAPIList, which old versions do not know how to read
 			if ((version == 0x0100 || version == 0x0101) && count > 0) {
 				favorites.clear();
 				for (int i = 0; i < count; i++) {
@@ -333,7 +333,7 @@ public abstract class RadioStationList extends BaseList<RadioStation> implements
 			MainHandler.sendMessage(this, MSG_ERROR, myVersion, err);
 	}
 
-	//searchCountry and searchTags are only used by CommunityRadioStationIndexList (the other lists ignore them)
+	//searchCountry and searchTags are only used by RadioBrowserAPIList (the other lists ignore them)
 	protected abstract void fetchStationsInternal(int myVersion, RadioStationGenre genre, String searchTerm, String searchCountry, String searchTags, boolean reset, boolean sendMessages);
 
 	@SuppressWarnings("UnusedReturnValue")

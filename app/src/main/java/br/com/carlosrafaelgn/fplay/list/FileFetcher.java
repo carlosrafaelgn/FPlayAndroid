@@ -286,7 +286,7 @@ public final class FileFetcher implements Runnable, ArraySorter.Comparer<FileSt>
 		files[count] = new FileSt(FileSt.ALBUM_ROOT + FileSt.FAKE_PATH_ROOT + desc, desc, FileSt.TYPE_ALBUM_ROOT);
 		count++;
 
-		files[count] = new FileSt("", "Community Radio Station Index", FileSt.TYPE_COMMUNITY_RADIO);
+		files[count] = new FileSt("", Player.theApplication.getText(R.string.radio_browser).toString(), FileSt.TYPE_RADIO_BROWSER_API);
 		count++;
 
 		files[count] = new FileSt("", "SHOUTcast", FileSt.TYPE_SHOUTCAST);

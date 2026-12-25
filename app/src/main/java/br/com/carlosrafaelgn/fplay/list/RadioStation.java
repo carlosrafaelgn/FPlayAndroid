@@ -44,7 +44,7 @@ import br.com.carlosrafaelgn.fplay.util.Serializer;
 public final class RadioStation extends BaseItem {
 	private static final String UNIT_SEPARATOR = "\u001F";
 	private static final char UNIT_SEPARATOR_CHAR = '\u001F';
-	//when isShoutcast is false, the station came from the Community Radio Station Index,
+	//when isShoutcast is false, the station came from the Radio Browser API,
 	//m3uUrl stores the station's url_resolved (which is the actual stream url, and not
 	//an M3U playlist url) and stationUuid stores the station's stationuuid
 	public final String title, stationSiteUrl, type, /*listeners,*/ description, onAir, tags, m3uUrl, stationUuid;
@@ -60,7 +60,7 @@ public final class RadioStation extends BaseItem {
 		if (i2 <= (i + 1) || i3 <= (i2 + 1))
 			return null;
 		//the fifth part (stationUuid) is optional, and it is only present in paths
-		//created from Community Radio Station Index stations
+		//created from Radio Browser API stations
 		final int i4 = path.indexOf(RadioStation.UNIT_SEPARATOR_CHAR, i3 + 1);
 		return new String[] {
 			path.substring(0, i),
@@ -103,7 +103,7 @@ public final class RadioStation extends BaseItem {
 		if (!(o instanceof RadioStation))
 			return false;
 		final RadioStation s = (RadioStation)o;
-		//the Community Radio Station Index has a lot of stations with the same name,
+		//the Radio Browser API has a lot of stations with the same name,
 		//so we use their uuids to tell them apart (SHOUTcast stations have no uuids)
 		if (stationUuid != null || s.stationUuid != null)
 			return (stationUuid != null && s.stationUuid != null && stationUuid.equalsIgnoreCase(s.stationUuid));

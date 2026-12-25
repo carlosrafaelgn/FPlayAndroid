@@ -52,9 +52,9 @@ import br.com.carlosrafaelgn.fplay.playback.Player;
 import br.com.carlosrafaelgn.fplay.ui.UI;
 import br.com.carlosrafaelgn.fplay.util.Request;
 
-//Community Radio Station Index
+//Radio Browser API
 //https://api.radio-browser.info
-public final class CommunityRadioStationIndexList extends RadioStationList {
+public final class RadioBrowserAPIList extends RadioStationList {
 	private static final String DISCOVERY_HOST = "all.api.radio-browser.info";
 	private static final long HOSTS_EXPIRATION_TIME_MS = 60L * 60L * 1000L;
 	//https://api.radio-browser.info asks all clients to send a speaking user agent
@@ -75,7 +75,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 	private final String tags, noOnAir, noDescription, noTags;
 	private int offset, currentStationIndex;
 
-	public CommunityRadioStationIndexList(String tags, String noOnAir, String noDescription, String noTags) {
+	public RadioBrowserAPIList(String tags, String noOnAir, String noDescription, String noTags) {
 		super(RadioStationCache.getIfNotExpired(Player.radioStationCache));
 		this.tags = tags + UI.collon();
 		this.noOnAir = noOnAir;
@@ -133,7 +133,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 
 		final StringBuilder sb = new StringBuilder(128);
 
-		//the community radio station index does not provide the song currently being played,
+		//the Radio Browser API does not provide the song currently being played,
 		//so we use onAir to store the station's location ("state, country")
 		final String state = getString(obj, "state");
 		if (state.length() != 0)
@@ -228,17 +228,17 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 	}
 
 	//list can be null, meaning the request cannot be cancelled
-	private static boolean isCancelled(CommunityRadioStationIndexList list, int myVersion) {
+	private static boolean isCancelled(RadioBrowserAPIList list, int myVersion) {
 		return (list != null && myVersion != list.version);
 	}
 
-	private static JSONArray fetchJsonArray(String pathAndQuery, CommunityRadioStationIndexList list, int myVersion) throws Throwable {
+	private static JSONArray fetchJsonArray(String pathAndQuery, RadioBrowserAPIList list, int myVersion) throws Throwable {
 		return (JSONArray)fetchJson(pathAndQuery, list, myVersion, true);
 	}
 
 	//tries all hosts, starting from the current one, and only throws after all of them have failed
 	//(pathAndQuery is relative to /json/, and the result is either a JSONArray or a JSONObject)
-	private static Object fetchJson(String pathAndQuery, CommunityRadioStationIndexList list, int myVersion, boolean isArray) throws Throwable {
+	private static Object fetchJson(String pathAndQuery, RadioBrowserAPIList list, int myVersion, boolean isArray) throws Throwable {
 		final String[] serverHosts = getHosts();
 		int hostIndex;
 		synchronized (hostsSync) {
@@ -263,7 +263,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 		throw ((lastEx == null) ? new IOException() : lastEx);
 	}
 
-	private static Object fetchJson(String host, String pathAndQuery, CommunityRadioStationIndexList list, int myVersion, boolean isArray) throws Throwable {
+	private static Object fetchJson(String host, String pathAndQuery, RadioBrowserAPIList list, int myVersion, boolean isArray) throws Throwable {
 		InputStream inputStream = null;
 		InputStreamReader inputStreamReader = null;
 		HttpURLConnection urlConnection = null;
@@ -347,7 +347,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 		if (stationUuid == null || stationUuid.length() == 0)
 			return;
 		try {
-			(new Thread("Community Radio Station Click Counter Thread") {
+			(new Thread("Radio Browser API Click Counter Thread") {
 				{
 					setDaemon(true);
 				}
@@ -355,7 +355,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 				@Override
 				public void run() {
 					try {
-						//the community radio station index asks players to count a click every time
+						//the Radio Browser API asks players to count a click every time
 						//users start playing a station: http://all.api.radio-browser.info/#Count_station_click
 						fetchJson("url/" + URLEncoder.encode(stationUuid, "UTF-8"), null, 0, false);
 					} catch (Throwable ex) {
@@ -396,7 +396,7 @@ public final class CommunityRadioStationIndexList extends RadioStationList {
 	protected void fetchStationsInternal(int myVersion, RadioStationGenre genre, String searchTerm, String searchCountry, String searchTags, boolean reset, boolean sendMessages) {
 		int err = 0;
 		try {
-			//for the community radio station index, offset stores the "offset" parameter
+			//for the Radio Browser API, offset stores the "offset" parameter
 			if (reset && myVersion == version) {
 				offset = 0;
 				currentStationIndex = 0;

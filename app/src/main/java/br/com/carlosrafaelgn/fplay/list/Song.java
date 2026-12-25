@@ -64,7 +64,7 @@ public final class Song extends BaseItem {
 	public String path; //the only thread/method allowed to change the path is Player._httpStreamReceiverUrlUpdated()
 	public boolean isHttp;
 	//true when the http path comes from a url typed by the user, and false when it comes
-	//from an actual radio station (either SHOUTcast or Community Radio Station Index)
+	//from an actual radio station (either SHOUTcast or Radio Browser API)
 	public boolean isUserHttp;
 	public String title, artist, album, extraInfo;
 	public int track, lengthMS, year, sampleRate, channels;

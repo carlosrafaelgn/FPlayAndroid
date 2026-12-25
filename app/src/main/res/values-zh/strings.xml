@@ -340,6 +340,7 @@
 	<string name="nothing">无</string>
 	<string name="path">路径</string>
 	<string name="radio_directory">在线电台目录</string>
+	<string name="radio_browser">电台搜索器</string>
 	<string name="all_kinds">所有类型</string>
 	<string name="listeners">耳机</string>
     <string name="connecting">连接中&#8230;</string>
