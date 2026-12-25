@@ -37,6 +37,7 @@ import android.os.Build;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
@@ -57,7 +58,8 @@ public final class SocketWrapper {
 	private InputStream inputStream;
 	private OutputStream outputStream;
 
-	public SocketWrapper(URL url, int receiveBufferSize, int sendBufferSize, int timeout, int connectionTimeout) throws IOException {
+	//address must be one of the addresses of url's host (the host name itself is still necessary for TLS)
+	public SocketWrapper(URL url, InetAddress address, int receiveBufferSize, int sendBufferSize, int timeout, int connectionTimeout) throws IOException {
 		final String host = url.getHost();
 		final int port = ((url.getPort() < 0) ? url.getDefaultPort() : url.getPort());
 		//I decided to stop using SocketChannel because I could not find a way
@@ -68,7 +70,7 @@ public final class SocketWrapper {
 			plainSocket.setSendBufferSize(sendBufferSize);
 			plainSocket.setSoTimeout(timeout);
 			plainSocket.setTcpNoDelay(true);
-			plainSocket.connect(new InetSocketAddress(host, port), connectionTimeout);
+			plainSocket.connect(new InetSocketAddress(address, port), connectionTimeout);
 			if (!"https".equalsIgnoreCase(url.getProtocol())) {
 				socket = plainSocket;
 			} else {

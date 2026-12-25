@@ -68,7 +68,7 @@ import br.com.carlosrafaelgn.fplay.playback.context.MediaPlayerBase;
 import br.com.carlosrafaelgn.fplay.ui.UI;
 
 public final class HttpStreamReceiver implements Runnable {
-	private static final int CONNECTION_TIMEOUT = 10000;
+	private static final int CONNECTION_TIMEOUT = 5000;
 	private static final int TIMEOUT = 30000;
 	private static final int MAX_TIMEOUT_COUNT = 5;
 	private static final int MAX_METADATA_LENGTH = (0xFF * 16);
@@ -804,6 +804,28 @@ public final class HttpStreamReceiver implements Runnable {
 		return alive;
 	}
 
+	//a host may resolve to several addresses, and some of them may be unreachable, so we must try
+	//them all before giving up (returns null if the playback was stopped in the meantime)
+	private SocketWrapper connectToAnyAddress() throws IOException {
+		IOException firstException = null;
+		final InetAddress[] addresses = InetAddress.getAllByName(url.getHost());
+		for (int i = 0; i < addresses.length; i++) {
+			if (!alive)
+				return null;
+			try {
+				return new SocketWrapper(url, addresses[i], EXTERNAL_BUFFER_LENGTH, MAX_HEADER_PACKET_LENGTH, TIMEOUT, (addresses.length == 1) ? (CONNECTION_TIMEOUT * 2) : CONNECTION_TIMEOUT);
+			} catch (IOException ex) {
+				//the first address is the one preferred by the system, therefore its error is the
+				//most meaningful one (the others could be just IPv6 addresses on an IPv4 network)
+				if (firstException == null)
+					firstException = ex;
+			}
+		}
+		if (!alive)
+			return null;
+		throw (firstException == null ? new IOException() : firstException);
+	}
+
 	@SuppressWarnings("ConstantConditions")
 	private int sendRequestAndParseResponse(int redirectCount) throws IOException {
 		if (!alive)
@@ -827,7 +849,9 @@ public final class HttpStreamReceiver implements Runnable {
 				}
 			}
 		}
-		final SocketWrapper localSocket = new SocketWrapper(url, EXTERNAL_BUFFER_LENGTH, MAX_HEADER_PACKET_LENGTH, TIMEOUT, CONNECTION_TIMEOUT);
+		final SocketWrapper localSocket = connectToAnyAddress();
+		if (localSocket == null)
+			return -1;
 		synchronized (sync) {
 			if (!alive) {
 				localSocket.destroy();
