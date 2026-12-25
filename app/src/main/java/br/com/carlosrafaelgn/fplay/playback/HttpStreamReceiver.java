@@ -1095,12 +1095,38 @@ public final class HttpStreamReceiver implements Runnable {
 		throw new IOException();
 	}
 
+	//a few SHOUTcast servers redirect /stream/2 to an html page (or to an endless sequence of
+	//redirects), even though /stream/2/ works, so try again with a trailing slash if the server
+	//refuses the original url (there is no point in doing so if it could not even be reached)
+	private int sendRequestWithTrailingSlashFallback() throws IOException {
+		//url changes when the server redirects us
+		final URL originalUrl = url;
+		try {
+			return sendRequestAndParseResponse(0);
+		} catch (FileNotFoundException ex) {
+			if (!alive)
+				return -1;
+			final String originalPath = originalUrl.getPath();
+			if (originalPath == null || originalPath.length() == 0 || originalPath.endsWith("/"))
+				throw ex;
+			try {
+				final String query = originalUrl.getQuery();
+				url = new URL(originalUrl.getProtocol(), originalUrl.getHost(), originalUrl.getPort(), originalPath + ((query == null) ? "/" : ("/?" + query)));
+				//sendRequestAndParseResponse() takes care of destroying the previous socket
+				return sendRequestAndParseResponse(0);
+			} catch (Throwable ex2) {
+				//the first exception is the most meaningful one
+				throw ex;
+			}
+		}
+	}
+
 	private int resolveUrlAndSendRequest() throws Throwable {
 		Throwable lastEx = null;
 
 		int res;
 		try {
-			res = sendRequestAndParseResponse(0);
+			res = sendRequestWithTrailingSlashFallback();
 			if (res >= 0)
 				return res;
 		} catch (Throwable ex) {
@@ -1139,7 +1165,7 @@ public final class HttpStreamReceiver implements Runnable {
 
 			url = normalizeIcyUrl(newUrl);
 
-			res = sendRequestAndParseResponse(0);
+			res = sendRequestWithTrailingSlashFallback();
 			if (res >= 0) {
 				//notify that the url has changed
 				synchronized (sync) {
