@@ -10,8 +10,8 @@ android {
 		applicationId "br.com.carlosrafaelgn.fplay"
 		minSdk 10
 		targetSdk 37
-		versionCode 3000139
-		versionName "1.993"
+		versionCode 3000140
+		versionName "1.994"
 	}
 
 	//https://developer.android.com/studio/build/configure-apk-splits
