@@ -98,6 +98,10 @@ public final class HttpStreamReceiver implements Runnable {
 	//http://www.smackfu.com/stuff/programming/shoutcast.html
 	//http://stackoverflow.com/questions/6061057/developing-the-client-for-the-icecast-server
 	private URL url;
+	//requestUrl is the url before any redirects (redirected urls must never be stored, because they
+	//could be temporary), and updatedPath is the path to be stored in the song, if it must be changed
+	private URL requestUrl;
+	private String updatedPath;
 	private final String path;
 	private final Object sync;
 	private final int errorMsg, preparedMsg, metadataMsg, urlMsg, infoMsg, bufferingMsg, finishedMsg, arg1, audioSessionId, initialAudioBufferInMS;
@@ -763,6 +767,7 @@ public final class HttpStreamReceiver implements Runnable {
 
 	public HttpStreamReceiver(Handler handler, int errorMsg, int preparedMsg, int metadataMsg, int urlMsg, int infoMsg, int bufferingMsg, int finishedMsg, int arg1, int bytesBeforeDecoding, int msBeforePlaying, int audioSessionId, String path) throws MalformedURLException {
 		this.url = (RadioStation.isRadioUrl(path) ? normalizeIcyUrl(RadioStation.extractUrl(path)) : new URL(path));
+		this.requestUrl = this.url;
 		this.path = path;
 		sync = new Object();
 		isPerformingFullPlayback = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN);
@@ -1098,7 +1103,7 @@ public final class HttpStreamReceiver implements Runnable {
 	//a few SHOUTcast servers redirect /stream/2 to an html page (or to an endless sequence of
 	//redirects), even though /stream/2/ works, so try again with a trailing slash if the server
 	//refuses the original url (there is no point in doing so if it could not even be reached)
-	private int sendRequestWithTrailingSlashFallback() throws IOException {
+	private int sendRequestWithTrailingSlashFallback(String currentPath) throws IOException {
 		//url changes when the server redirects us
 		final URL originalUrl = url;
 		try {
@@ -1111,9 +1116,17 @@ public final class HttpStreamReceiver implements Runnable {
 				throw ex;
 			try {
 				final String query = originalUrl.getQuery();
-				url = new URL(originalUrl.getProtocol(), originalUrl.getHost(), originalUrl.getPort(), originalPath + ((query == null) ? "/" : ("/?" + query)));
+				final URL newUrl = new URL(originalUrl.getProtocol(), originalUrl.getHost(), originalUrl.getPort(), originalPath + ((query == null) ? "/" : ("/?" + query)));
+				url = newUrl;
 				//sendRequestAndParseResponse() takes care of destroying the previous socket
-				return sendRequestAndParseResponse(0);
+				final int res = sendRequestAndParseResponse(0);
+				//when resuming the playback, url could still be the result of an old redirect
+				//(compare the references because URL.equals() performs a DNS lookup)
+				if (res >= 0 && originalUrl == requestUrl) {
+					requestUrl = newUrl;
+					updatedPath = RadioStation.replaceUrl(currentPath, newUrl.toExternalForm());
+				}
+				return res;
 			} catch (Throwable ex2) {
 				//the first exception is the most meaningful one
 				throw ex;
@@ -1123,10 +1136,11 @@ public final class HttpStreamReceiver implements Runnable {
 
 	private int resolveUrlAndSendRequest() throws Throwable {
 		Throwable lastEx = null;
+		updatedPath = null;
 
 		int res;
 		try {
-			res = sendRequestWithTrailingSlashFallback();
+			res = sendRequestWithTrailingSlashFallback(path);
 			if (res >= 0)
 				return res;
 		} catch (Throwable ex) {
@@ -1164,18 +1178,12 @@ public final class HttpStreamReceiver implements Runnable {
 				throw new FileNotFoundException();
 
 			url = normalizeIcyUrl(newUrl);
+			requestUrl = url;
+			updatedPath = newPath[0];
 
-			res = sendRequestWithTrailingSlashFallback();
-			if (res >= 0) {
-				//notify that the url has changed
-				synchronized (sync) {
-					if (!alive)
-						return -1;
-					if (handler != null)
-						handler.sendMessageAtTime(Message.obtain(handler, urlMsg, arg1, 0, newPath[0]), SystemClock.uptimeMillis());
-				}
+			res = sendRequestWithTrailingSlashFallback(newPath[0]);
+			if (res >= 0)
 				return res;
-			}
 
 			if (!alive)
 				return -1;
@@ -1372,6 +1380,15 @@ public final class HttpStreamReceiver implements Runnable {
 				}
 				return;
 			} else {
+				//notify that the url has changed (only now we are sure the new url is actually a stream)
+				if (updatedPath != null && !updatedPath.equals(path)) {
+					synchronized (sync) {
+						if (!alive)
+							return;
+						if (handler != null)
+							handler.sendMessageAtTime(Message.obtain(handler, urlMsg, arg1, 0, updatedPath), SystemClock.uptimeMillis());
+					}
+				}
 				headerOk = true;
 				synchronized (sync) {
 					sync.notifyAll();

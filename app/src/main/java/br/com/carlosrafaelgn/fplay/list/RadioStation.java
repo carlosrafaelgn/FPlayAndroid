@@ -76,6 +76,12 @@ public final class RadioStation extends BaseItem {
 		return ((i <= 0) ? path : path.substring(0, i));
 	}
 
+	//replaces only the stream url, keeping everything else necessary to resolve the station again
+	public static String replaceUrl(String path, String newUrl) {
+		final int i = path.indexOf(RadioStation.UNIT_SEPARATOR_CHAR);
+		return ((i <= 0) ? newUrl : (newUrl + path.substring(i)));
+	}
+
 	public static boolean isRadioUrl(String path) {
 		return (path.indexOf(RadioStation.UNIT_SEPARATOR_CHAR) > 0);
 	}

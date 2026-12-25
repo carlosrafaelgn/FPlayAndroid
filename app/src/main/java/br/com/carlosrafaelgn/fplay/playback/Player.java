@@ -217,6 +217,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 	private static final int MSG_AUDIO_SINK_DOUBLE_CHECK_BT_2 = 0x0122;
 	private static final int MSG_BROADCAST_STATE_CHANGE = 0x0123;
 	private static final int MSG_NOTIFICATION_ALBUM_ART_FETCHED = 0x0124;
+	private static final int MSG_HTTP_STREAM_RECEIVER_URL_UPDATED = 0x0125;
 
 	public static final int STATE_NEW = 0;
 	public static final int STATE_INITIALIZING = 1;
@@ -507,6 +508,10 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 			case MSG_HTTP_STREAM_RECEIVER_METADATA_UPDATE:
 				if (msg.obj != null)
 					thePlayer.onInfo(localPlayer, MediaPlayerBase.INFO_METADATA_UPDATE, 0, msg.obj);
+				break;
+			case MSG_HTTP_STREAM_RECEIVER_URL_UPDATED:
+				//this will force a serialization when closing the app (saving this update)
+				songs.markAsChanged();
 				break;
 			case MSG_BROADCAST_STATE_CHANGE:
 				// Refer to the comments in broadcastStateChange()
@@ -1855,8 +1860,12 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 					localHandler.sendMessageAtTime(Message.obtain(localHandler, MSG_HTTP_STREAM_RECEIVER_METADATA_UPDATE, extra, 0, extraObject), SystemClock.uptimeMillis());
 				break;
 			case MediaPlayerBase.INFO_URL_UPDATE:
-				if (state == STATE_ALIVE && song != null)
+				if (state == STATE_ALIVE && song != null) {
 					song.path = extraObject.toString();
+					//the list must be changed only from the main thread
+					if (localHandler != null)
+						localHandler.sendMessageAtTime(Message.obtain(localHandler, MSG_HTTP_STREAM_RECEIVER_URL_UPDATED), SystemClock.uptimeMillis());
+				}
 				break;
 			case MediaPlayerBase.INFO_HTTP_PREPARED:
 				if (state == STATE_ALIVE && song != null && player != null) {
