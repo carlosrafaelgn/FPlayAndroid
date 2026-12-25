@@ -4,7 +4,7 @@ plugins {
 
 android {
 	namespace 'br.com.carlosrafaelgn.fplay'
-	compileSdkPreview 'CinnamonBun'
+	compileSdk 37
 
 	defaultConfig {
 		applicationId "br.com.carlosrafaelgn.fplay"
@@ -16,12 +16,22 @@ android {
 
 	//https://developer.android.com/studio/build/configure-apk-splits
 	//https://gist.github.com/ph0b/69586260bc20c58136ef
+	/*
 	splits {
 		abi {
 			enable true
 			reset()
 			include 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
 			universalApk false //do not generate an additional APK that contains all the ABIs
+		}
+	}
+	*/
+
+	//https://issuetracker.google.com/issues/402800800?pli=1
+	//Error "Please disable building multiple APKs when building an Android app bundle."
+	splits {
+		abi {
+			enable false
 		}
 	}
 
@@ -67,6 +77,7 @@ android {
 		}
 	}
 	buildToolsVersion '37.0.0'
+	compileSdkMinor 2
 }
 
 dependencies {
