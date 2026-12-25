@@ -2615,7 +2615,7 @@ public final class Player extends Service implements AudioManager.OnAudioFocusCh
 		UI.albumArtSongList = opts.getBit(OPTBIT_ALBUMART_SONG_LIST, Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP);
 		UI.proceduralAlbumArt = opts.getBit(OPTBIT_PROCEDURAL_ALBUMART, false);
 		UI.proceduralMissingAlbumArt = opts.getBit(OPTBIT_PROCEDURAL_MISSING_ALBUMART, true);
-		DelaunayArtGenerator.userSeed = opts.getLong(OPT_PROCEDURALALBUMARTSEED, 0);
+		DelaunayArtGenerator.userSeed = opts.getLong(OPT_PROCEDURALALBUMARTSEED, 2435678);
 		filePrefetchSize = getFilePrefetchSizeFromOptions((opts.getBitI(OPTBIT_FILE_PREFETCH_SIZE1, 1) << 1) | opts.getBitI(OPTBIT_FILE_PREFETCH_SIZE0, 1));
 
 		if (!UI.isChromebook && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
