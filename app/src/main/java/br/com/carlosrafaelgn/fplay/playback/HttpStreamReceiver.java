@@ -1100,37 +1100,73 @@ public final class HttpStreamReceiver implements Runnable {
 		throw new IOException();
 	}
 
-	//a few SHOUTcast servers redirect /stream/2 to an html page (or to an endless sequence of
-	//redirects), even though /stream/2/ works, so try again with a trailing slash if the server
-	//refuses the original url (there is no point in doing so if it could not even be reached)
-	private int sendRequestWithTrailingSlashFallback(String currentPath) throws IOException {
+	private static String removeIcyPair(String query) {
+		final StringBuilder newQuery = new StringBuilder(query.length());
+		for (String pair : query.split("&")) {
+			if (pair.equals("icy=http"))
+				continue;
+			if (newQuery.length() != 0)
+				newQuery.append('&');
+			newQuery.append(pair);
+		}
+		return newQuery.toString();
+	}
+
+	private int sendRequestToAlternativeUrl(URL originalUrl, String newPath, String newQuery, String currentPath) throws IOException {
+		final URL newUrl = new URL(originalUrl.getProtocol(), originalUrl.getHost(), originalUrl.getPort(),
+			(newQuery == null || newQuery.length() == 0) ? newPath : (newPath + "?" + newQuery));
+		url = newUrl;
+		//sendRequestAndParseResponse() takes care of destroying the previous socket
+		final int res = sendRequestAndParseResponse(0);
+		//when resuming the playback, originalUrl could still be the result of an old redirect
+		//(compare the references because URL.equals() performs a DNS lookup)
+		if (res >= 0 && originalUrl == requestUrl) {
+			requestUrl = newUrl;
+			updatedPath = RadioStation.replaceUrl(currentPath, newUrl.toExternalForm());
+		}
+		return res;
+	}
+
+	//if the server refuses the original url, try a few variations of it before giving up
+	//(there is no point in doing so if the server could not even be reached)
+	private int sendRequestWithFallbacks(String currentPath) throws IOException {
 		//url changes when the server redirects us
 		final URL originalUrl = url;
 		try {
 			return sendRequestAndParseResponse(0);
 		} catch (FileNotFoundException ex) {
+			//in all cases below, the first exception is the most meaningful one
+			final String originalPath = ((originalUrl.getPath() == null) ? "" : originalUrl.getPath());
+			final String originalQuery = originalUrl.getQuery();
+
+			//a few SHOUTcast servers redirect /stream/2 to an html page (or to an endless
+			//sequence of redirects), even though /stream/2/ works
+			if (alive && originalPath.length() != 0 && !originalPath.endsWith("/")) {
+				try {
+					return sendRequestToAlternativeUrl(originalUrl, originalPath + "/", originalQuery, currentPath);
+				} catch (FileNotFoundException ex2) {
+					//let's try the next variation
+				} catch (Throwable ex2) {
+					throw ex;
+				}
+			}
+
+			//a few servers reply with 404 when there is an unexpected query string, such as the
+			//pair icy=http (which is added by normalizeIcyUrl())
+			if (alive && originalQuery != null) {
+				final String newQuery = removeIcyPair(originalQuery);
+				if (!newQuery.equals(originalQuery)) {
+					try {
+						return sendRequestToAlternativeUrl(originalUrl, originalPath, newQuery, currentPath);
+					} catch (Throwable ex2) {
+						throw ex;
+					}
+				}
+			}
+
 			if (!alive)
 				return -1;
-			final String originalPath = originalUrl.getPath();
-			if (originalPath == null || originalPath.length() == 0 || originalPath.endsWith("/"))
-				throw ex;
-			try {
-				final String query = originalUrl.getQuery();
-				final URL newUrl = new URL(originalUrl.getProtocol(), originalUrl.getHost(), originalUrl.getPort(), originalPath + ((query == null) ? "/" : ("/?" + query)));
-				url = newUrl;
-				//sendRequestAndParseResponse() takes care of destroying the previous socket
-				final int res = sendRequestAndParseResponse(0);
-				//when resuming the playback, url could still be the result of an old redirect
-				//(compare the references because URL.equals() performs a DNS lookup)
-				if (res >= 0 && originalUrl == requestUrl) {
-					requestUrl = newUrl;
-					updatedPath = RadioStation.replaceUrl(currentPath, newUrl.toExternalForm());
-				}
-				return res;
-			} catch (Throwable ex2) {
-				//the first exception is the most meaningful one
-				throw ex;
-			}
+			throw ex;
 		}
 	}
 
@@ -1140,7 +1176,7 @@ public final class HttpStreamReceiver implements Runnable {
 
 		int res;
 		try {
-			res = sendRequestWithTrailingSlashFallback(path);
+			res = sendRequestWithFallbacks(path);
 			if (res >= 0)
 				return res;
 		} catch (Throwable ex) {
@@ -1181,7 +1217,7 @@ public final class HttpStreamReceiver implements Runnable {
 			requestUrl = url;
 			updatedPath = newPath[0];
 
-			res = sendRequestWithTrailingSlashFallback(newPath[0]);
+			res = sendRequestWithFallbacks(newPath[0]);
 			if (res >= 0)
 				return res;
 
